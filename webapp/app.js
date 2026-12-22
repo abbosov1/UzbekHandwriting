@@ -9,11 +9,11 @@ html('#work',`<div class="split" style="grid-template-columns:repeat(auto-fit,mi
 <video muted playsinline hidden id="cam" style="border-radius:10px"></video>
 </div><div class="panel stack"><h2>Matnni tanish</h2>
 <label>Model<select id="mode"><option value="line">Qo‘lyozma · TrOCR · bir satr</option><option value="uzb">Bosma · o‘zbek lotin</option><option value="uzb_cyrl">Bosma · o‘zbek kirill</option><option value="rus">Bosma · ruscha</option><option value="eng">Bosma · inglizcha</option></select></label>
-<small id="size"></small><button id="read">Matnga aylantirish →</button><div id="msg" class="note" role="status"></div>
+<small id="size"></small><button id="read">Matnga aylantirish →</button><progress id="modelLoad" aria-label="Model yuklanishi" hidden style="width:100%;accent-color:var(--accent)"></progress><button class="light sm" id="cancelLoad" hidden>Yuklashni to‘xtatish</button><div id="msg" class="note" role="status"></div>
 <label>Natija · tahrirlash mumkin<textarea id="result" rows="4" placeholder="Matn shu yerda ko‘rinadi"></textarea></label>
 <div class="row"><button id="download" class="light">TXT yuklash</button><button class="light" id="copy">Nusxalash</button></div></div></div>`)
 const paper=$('#paper'),ctx=paper.getContext('2d',{willReadFrequently:true}),msg=t=>$('#msg').textContent=t
-let demo=true,pen=false,stream,model
+let demo=true,pen=false,stream,model,revision=0
 const strokes=[]
 const undo=$('#undo')
 function remember(){
@@ -24,13 +24,13 @@ function remember(){
 undo.onclick=()=>{
  const last=strokes.pop()
  if(!last)return
- ctx.putImageData(last,0,0);undo.disabled=!strokes.length;$('#result').value='';msg('')
+ revision++;ctx.putImageData(last,0,0);undo.disabled=!strokes.length;$('#result').value='';msg('')
 }
 paper.tabIndex=0
 paper.onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undo.click()}}
 
 function blank(w=1080,h=224){
- strokes.length=0;undo.disabled=true;paper.width=w;paper.height=h;ctx.fillStyle='white';ctx.fillRect(0,0,w,h);ctx.lineWidth=6;ctx.strokeStyle='#18282b';ctx.lineCap='round';ctx.lineJoin='round';demo=false;$('#result').value='';msg('');notice('')
+ revision++;strokes.length=0;undo.disabled=true;paper.width=w;paper.height=h;ctx.fillStyle='white';ctx.fillRect(0,0,w,h);ctx.lineWidth=6;ctx.strokeStyle='#18282b';ctx.lineCap='round';ctx.lineJoin='round';demo=false;$('#result').value='';msg('');notice('')
 }
 $('#clear').onclick=()=>blank()
 $('#demo').onclick=()=>{blank(1080,150);ctx.font='italic 55px monospace';ctx.fillStyle='#121212';ctx.fillText('Bugun havo juda yaxshi',32,92);demo=true}
@@ -41,7 +41,7 @@ function coords(e){
 }
 paper.onpointerdown=e=>{if(pen||!e.isPrimary||e.button!==0)return
  if(demo)blank()
- remember();paper.focus({preventScroll:true});paper.setPointerCapture(e.pointerId);pen=true
+ revision++;remember();paper.focus({preventScroll:true});paper.setPointerCapture(e.pointerId);pen=true
  $('#result').value='';msg('');ctx.lineWidth=+$('#width').value
  ctx.beginPath();ctx.moveTo(...coords(e));ctx.lineTo(...coords(e));ctx.stroke()}
 paper.onpointermove=e=>{if(pen){ctx.lineTo(...coords(e));ctx.stroke()}}
@@ -57,15 +57,69 @@ $('#camera').onclick=action(async()=>{const v=$('#cam');if(stream){draw(v,v.vide
  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});v.srcObject=stream;await v.play();v.hidden=$('#stop').hidden=false;$('#camera').textContent='Surat olish'})
 $('#mode').onchange=()=>$('#size').textContent=$('#mode').value==='line'?'TrOCR · ilk yuklash 393 MB atrofida. Kompyuter tavsiya etiladi. Faqat bitta satrni yaqinroq oling.':'Tesseract · til va brauzerga qarab 5–8 MB.'
 $('#mode').onchange()
+// Page hosts may compress ONNX files. Progress uses decompressed bytes, not Content-Length.
+const meter=$('#modelLoad'),cancel=$('#cancelLoad')
+let request
+cancel.onclick=()=>request?.abort()
+async function weights(name){
+ const url=new URL('./'+name+'.onnx',location.href).href
+ const label=name==='encoder'?'1/2 · Tasvir modeli':'2/2 · Matn modeli'
+ // The pinned local and CI exports have different encoder sizes.
+ const sizes=name==='encoder'?[89653085,89701825]:[299700369]
+ const total=Math.max(...sizes)
+ let cache
+ try{cache=await caches.open('uzbek-handwriting-7a60274-v1')}catch{}
+ const hit=await cache?.match(url)
+ const controller=new AbortController()
+ request=controller
+ meter.hidden=false;meter.value=0;meter.max=total;cancel.hidden=false
+ const source=hit?'keshdan o‘qilmoqda':'yuklanmoqda'
+ msg(label+' '+source+'…')
+ try{
+  const res=hit||await fetch(url,{signal:controller.signal})
+  if(!res.ok)throw Error('Yuklashda xato · HTTP '+res.status)
+  const bytes=new Uint8Array(total)
+  const reader=res.body.getReader()
+  controller.signal.addEventListener('abort',()=>reader.cancel().catch(()=>{}),{once:true})
+  let n=0,last=0
+  for(;;){
+   const {value,done}=await reader.read()
+   controller.signal.throwIfAborted()
+   if(done)break
+   if(n+value.length>total)throw Error('Yangi model formati. Sahifani qayta oching.')
+   bytes.set(value,n);n+=value.length
+   if(performance.now()-last>200||n===total){
+    last=performance.now();meter.value=n
+    msg(label+' '+source+' · '+Math.floor(n*100/total)+'% · '+(n/1e6).toFixed(1)+' / '+Math.round(total/1e6)+' MB')
+   }
+  }
+  if(!sizes.includes(n))throw Error('Fayl to‘liq yuklanmadi. Qayta urinib ko‘ring.')
+  if(cache&&!hit){
+   cancel.hidden=true;msg(label+' · brauzerga saqlanmoqda…')
+   try{await cache.put(url,new Response(bytes.subarray(0,n)))}catch{}
+  }
+  return bytes.subarray(0,n)
+ }catch(e){
+  if(hit)await cache?.delete(url)
+  throw e
+ }finally{request=null;meter.hidden=true;cancel.hidden=true}
+}
 async function start(){
  const ort=await import('./ort.wasm.min.mjs'),{Tokenizer}=await import('./tokenizers.min.mjs')
  ort.env.wasm.numThreads=1;ort.env.wasm.wasmPaths=new URL('./',location.href).href
- const create=async name=>ort.InferenceSession.create('./'+name+'.onnx',{executionProviders:['wasm'],graphOptimizationLevel:'basic'})
- msg('Tasvir modeli yuklanmoqda · 90 MB')
+ async function create(name){
+  const data=await weights(name)
+  msg(name==='encoder'?'Tasvir modeli ochilmoqda…':'Matn modeli ochilmoqda…')
+  return ort.InferenceSession.create(data,{executionProviders:['wasm'],graphOptimizationLevel:'basic'})
+ }
  const enc=await create('encoder')
- msg('Matn modeli yuklanmoqda · 300 MB')
- const dec=await create('decoder')
- return {ort,enc,dec,tok:new Tokenizer(await load('text.json'),{})}
+ let dec
+ try{
+  dec=await create('decoder')
+  return {ort,enc,dec,tok:new Tokenizer(await load('text.json'),{})}
+ }catch(e){
+  await enc.release();await dec?.release();throw e
+ }
 }
 async function line(){
  const w=paper.width,h=paper.height,px=ctx.getImageData(0,0,w,h).data
@@ -84,19 +138,22 @@ async function line(){
   let best=0,v=logits.data
   for(let t=2;t<seq.length;t++)if(seq[t-2]===seq.at(-2)&&seq[t-1]===seq.at(-1))v[seq[t]]=-Infinity
   for(let j=1;j<v.length;j++)if(v[j]>v[best])best=j
+  logits.dispose()
   if(best===2)break
   seq.push(best);msg('O‘qilmoqda · '+tok.decode(seq,{skip_special_tokens:true}))
   await new Promise(resolve=>setTimeout(resolve,0))
  }
+ states.dispose()
  return tok.decode(seq,{skip_special_tokens:true}).trim()
 }
 $('#read').onclick=action(async()=>{
- let mode=$('#mode').value
+ const mode=$('#mode').value,version=revision
  $('#result').value='';msg('Model tayyorlanmoqda…')
  try{
   let s=mode==='line'?await line():await ocr(paper,mode,msg)
+  if(version!==revision||mode!==$('#mode').value)return msg('Kiritilgan rasm yoki til o‘zgardi. Qayta tahlil qiling.')
   $('#result').value=s;msg(s?'Matnni asl rasm bilan solishtiring.':'Matn topilmadi. Yaqinroq rasm tanlang.')
- }catch(e){msg('Model ochilmadi. Bosma matn rejimini ham sinab ko‘ring.');throw e}
+ }catch(e){if(e.name==='AbortError'){msg('Yuklash bekor qilindi. Qayta urinib ko‘rishingiz mumkin.');return}msg('Model ochilmadi. Bosma matn rejimini ham sinab ko‘ring.');throw e}
 })
 $('#download').onclick=()=>!$('#result').value.trim()?msg('Avval matnni taning yoki kiriting.'):save('matn.txt',$('#result').value)
 $('#copy').onclick=action(async()=>{if(!$('#result').value.trim())return msg('Avval matnni taning yoki kiriting.');await navigator.clipboard.writeText($('#result').value);msg('Nusxalandi.')})
