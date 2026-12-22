@@ -5,10 +5,12 @@
   "files": [
     "README.md",
     "app.js",
+    "assist.js",
     "common.css",
     "decoder.onnx",
     "encoder.onnx",
     "eng.traineddata.gz",
+    "finish.css",
     "index.html",
     "ocr.js",
     "ort-license.txt",
