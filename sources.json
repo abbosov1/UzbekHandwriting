@@ -1,0 +1,52 @@
+{
+  "data/eng.traineddata": {
+    "bytes": 4113088,
+    "sha256": "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2",
+    "url": "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/eng.traineddata"
+  },
+  "data/rus.traineddata": {
+    "bytes": 3861738,
+    "sha256": "e16e5e036cce1d9ec2b00063cf8b54472625b9e14d893a169e2b0dedeb4df225",
+    "url": "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/rus.traineddata"
+  },
+  "data/trocr/config.json": {
+    "bytes": 3162,
+    "sha256": "118674b4f6b2bace935d18aed2b9b12872a27a96756bfebadaab00abfb0656b3",
+    "url": "https://huggingface.co/abduazizovanozima7/uzbek-trocr-line-v1/resolve/main/config.json"
+  },
+  "data/trocr/generation_config.json": {
+    "bytes": 919,
+    "sha256": "cab70e3049a4e8e9870b8216e9590afa2907f4e761585cc864926c321cb0593a",
+    "url": "https://huggingface.co/abduazizovanozima7/uzbek-trocr-line-v1/resolve/main/generation_config.json"
+  },
+  "data/trocr/model.safetensors": {
+    "bytes": 1335747032,
+    "sha256": "7d1c833b5ff6c40706253cc3f0efaa3f44c096b04a69ac76c34ed24521129813",
+    "url": "https://huggingface.co/abduazizovanozima7/uzbek-trocr-line-v1/resolve/main/model.safetensors"
+  },
+  "data/trocr/processor_config.json": {
+    "bytes": 472,
+    "sha256": "b24d66a8e2f8691234137c2bbae9f5a905e195ac10eeb9f8f07f274e8a967138",
+    "url": "https://huggingface.co/abduazizovanozima7/uzbek-trocr-line-v1/resolve/main/processor_config.json"
+  },
+  "data/trocr/tokenizer.json": {
+    "bytes": 3558642,
+    "sha256": "2bb1a22cfbe25b8e5a232b7fc4d7fc5073923b45724a5f813b00811bb6620f66",
+    "url": "https://huggingface.co/abduazizovanozima7/uzbek-trocr-line-v1/resolve/main/tokenizer.json"
+  },
+  "data/trocr/tokenizer_config.json": {
+    "bytes": 398,
+    "sha256": "b546074240a6ecb5baafb5aa2040d0d1f4e583b0b517606fd1d5b8c48bad4fe6",
+    "url": "https://huggingface.co/abduazizovanozima7/uzbek-trocr-line-v1/resolve/main/tokenizer_config.json"
+  },
+  "data/uzb.traineddata": {
+    "bytes": 6470703,
+    "sha256": "0e39021eefe692906b50d9bd22e580fa57fe43fa35db6846ad8b6369ddc21ea8",
+    "url": "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/uzb.traineddata"
+  },
+  "data/uzb_cyrl.traineddata": {
+    "bytes": 1563501,
+    "sha256": "a2fe0b3f0eb4a5e46252470160ad51cc5f3c4c0f390ba67d1911beb0dbe80cc8",
+    "url": "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/uzb_cyrl.traineddata"
+  }
+}

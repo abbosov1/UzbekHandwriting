@@ -1,0 +1,12 @@
+/vectors.bin
+/decoder.onnx
+/encoder.onnx
+/eng.traineddata.gz
+/ort-wasm-simd-threaded.wasm
+/rus.traineddata.gz
+/tesseract-core-lstm.wasm.js
+/tesseract-core-simd-lstm.wasm.js
+/text.json
+/uzb.traineddata.gz
+/uzb_cyrl.traineddata.gz
+/worker.min.js

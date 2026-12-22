@@ -1,0 +1,5 @@
+numpy==2.5.5
+pillow==13.0.0
+rapidfuzz==4.0.1
+tesserocr==2.13.0
+tokenizers==0.23.3
