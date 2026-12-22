@@ -1,6 +1,6 @@
 # Uzbek Handwriting
 
-[Intervyu sahifasi](https://abbosov-ml-portfolio.static.hf.space/lab.html#handwriting) · [Web ilova](https://abbosov-uzbek-handwriting.static.hf.space/) · [Kod](handwriting.py)
+[Intervyu sahifasi](https://abbosov-ml-portfolio.static.hf.space/lab.html#handwriting) · [Web ilova](https://abbosov1.github.io/UzbekHandwriting/) · [Kod](handwriting.py)
 
 TrOCR bir satrli qo‘lyozma, Tesseract bosma matn uchun ishlatiladi. TrOCR lokal safetensors vaznlarini Python muhitida ochadi. Demo kursiv shriftda, yozuvchi bo‘yicha ajratilgan mustaqil qo‘lyozma sinovi mavjud emas. O‘zbekcha TrOCR manbasi abduazizovanozima7.
 
@@ -13,7 +13,7 @@ TrOCR bir satrli qo‘lyozma, Tesseract bosma matn uchun ishlatiladi. TrOCR loka
 
 ## Ishga tushirish
 
-[Web demo](https://abbosov-uzbek-handwriting.static.hf.space/) · [Terminal qo‘llanmasi](WEB.md) · [Model va datasetlar](sources.json)
+[Web demo](https://abbosov1.github.io/UzbekHandwriting/) · [Terminal qo‘llanmasi](WEB.md) · [Model va datasetlar](sources.json)
 
 Write a line, capture a photo or upload a scan. Recognize Uzbek handwriting and printed text in your browser.
 

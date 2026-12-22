@@ -1,6 +1,6 @@
 # Uzbek Handwriting · web
 
-[Online demo](https://abbosov-uzbek-handwriting.static.hf.space/) · [ML Studio](https://abbosov-ml-portfolio.static.hf.space/lab.html#handwriting) · [GitHub](https://github.com/abbosov1/UzbekHandwriting)
+[Online demo](https://abbosov1.github.io/UzbekHandwriting/) · [ML Studio](https://abbosov-ml-portfolio.static.hf.space/lab.html#handwriting) · [GitHub](https://github.com/abbosov1/UzbekHandwriting)
 
 Bitta satr yozing yoki rasm yuklang. O‘zbekcha qo‘lyozma va bosma matnlarni brauzerda tanib, TXT formatida saqlang.
 

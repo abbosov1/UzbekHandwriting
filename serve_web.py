@@ -19,7 +19,7 @@ LOCKS = {key: threading.Lock() for key in ASSETS}
 
 def verify(p, item):
     with p.open("rb") as stream:
-        if hashlib.file_digest(stream, "sha256").hexdigest() != item["sha256"]:
+        if hashlib.file_digest(stream, "sha256").hexdigest() not in (item["sha256"],item.get("pages_sha256")):
             raise ValueError(f"Different asset revision: {p.name}")
 
 
