@@ -24,13 +24,15 @@ function remember(){
 undo.onclick=()=>{
  const last=strokes.pop()
  if(!last)return
- revision++;ctx.putImageData(last,0,0);undo.disabled=!strokes.length;$('#result').value='';msg('')
+ if($('#qualityScore'))$('#qualityScore').textContent=''
+revision++;ctx.putImageData(last,0,0);undo.disabled=!strokes.length;$('#result').value='';msg('')
 }
 paper.tabIndex=0
 paper.onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undo.click()}}
 
 function blank(w=1080,h=224){
- revision++;strokes.length=0;undo.disabled=true;paper.width=w;paper.height=h;ctx.fillStyle='white';ctx.fillRect(0,0,w,h);ctx.lineWidth=6;ctx.strokeStyle='#18282b';ctx.lineCap='round';ctx.lineJoin='round';demo=false;$('#result').value='';msg('');notice('')
+ if($('#qualityScore'))$('#qualityScore').textContent=''
+revision++;strokes.length=0;undo.disabled=true;paper.width=w;paper.height=h;ctx.fillStyle='white';ctx.fillRect(0,0,w,h);ctx.lineWidth=6;ctx.strokeStyle='#18282b';ctx.lineCap='round';ctx.lineJoin='round';demo=false;$('#result').value='';msg('');notice('')
 }
 $('#clear').onclick=()=>blank()
 $('#demo').onclick=()=>{blank(1080,150);ctx.font='italic 55px monospace';ctx.fillStyle='#121212';ctx.fillText('Bugun havo juda yaxshi',32,92);demo=true}
@@ -41,7 +43,8 @@ function coords(e){
 }
 paper.onpointerdown=e=>{if(pen||!e.isPrimary||e.button!==0)return
  if(demo)blank()
- revision++;remember();paper.focus({preventScroll:true});paper.setPointerCapture(e.pointerId);pen=true
+ if($('#qualityScore'))$('#qualityScore').textContent=''
+revision++;remember();paper.focus({preventScroll:true});paper.setPointerCapture(e.pointerId);pen=true
  $('#result').value='';msg('');ctx.lineWidth=+$('#width').value
  ctx.beginPath();ctx.moveTo(...coords(e));ctx.lineTo(...coords(e));ctx.stroke()}
 paper.onpointermove=e=>{if(pen){ctx.lineTo(...coords(e));ctx.stroke()}}
@@ -59,6 +62,44 @@ $('#mode').onchange=()=>$('#size').textContent=$('#mode').value==='line'?'TrOCR 
 $('#mode').onchange()
 // Page hosts may compress ONNX files. Progress uses decompressed bytes, not Content-Length.
 const meter=$('#modelLoad'),cancel=$('#cancelLoad')
+
+// Levenshtein distance with two rows and an explicit browser workload limit.
+function qualityPanel(){
+ const editor=document.getElementById('result')
+ const group=document.createElement('details')
+ group.id='quality'
+ group.innerHTML=`<summary>Aniqlikni tekshirish · CER</summary>
+ <p>To‘g‘ri matnni kiriting. Tahrirdan oldingi natija bilan tekshiring. Kichik qiymat yaxshiroq.</p>
+ <label>To‘g‘ri matn<textarea id="gold" maxlength="2200" rows="3"></textarea></label>
+ <label><input type="checkbox" id="normalize" checked> Katta-kichik harf, tinish belgilari va ortiqcha bo‘shliqlarni tenglashtirish</label>
+ <div class="hintRow"><button type="button" class="compact" id="qualityRun">Xatoni hisoblash</button><button type="button" class="compact" id="qualityClear">Tozalash</button></div>
+ <output id="qualityScore" aria-live="polite"></output>`
+ editor.after(group)
+ const gold=group.querySelector('#gold'),norm=group.querySelector('#normalize'),out=group.querySelector('output')
+ function units(text){
+  let s=text.normalize('NFC').trim()
+  if(norm.checked)s=s.toLowerCase().replace(/[’‘ʻʼ'`]/gu,'').replace(/[^\p{L}\p{N}\p{M}]+/gu,' ').trim()
+  return Array.from(s)
+ }
+ const clear=()=>out.textContent=''
+ for(const elem of [editor,gold,norm])elem.addEventListener('input',clear)
+ group.querySelector('#qualityClear').onclick=()=>{gold.value='';clear()}
+ group.querySelector('#qualityRun').onclick=()=>{
+  const a=units(gold.value),b=units(editor.value)
+  if(!a.length||!b.length){out.textContent='To‘g‘ri matn va natija kerak.';return}
+  if(a.length*b.length>6e6){out.textContent='Matnni bo‘laklarga ajrating.';return}
+  let last=Uint32Array.from({length:b.length+1},(_,j)=>j),row=new Uint32Array(last.length)
+  for(let i=1;i<=a.length;i++){
+   row[0]=i
+   for(let j=1;j<=b.length;j++)row[j]=Math.min(last[j]+1,row[j-1]+1,last[j-1]+Number(a[i-1]!==b[j-1]))
+   ;[row,last]=[last,row]
+  }
+  const d=last[b.length]
+  out.textContent=`CER · ${(d*100/a.length).toFixed(2)}% · ${d} ta tahrir / ${a.length} ta belgi. Bu natija faqat ushbu namunaga tegishli.`
+ }
+}
+qualityPanel()
+
 let request
 cancel.onclick=()=>request?.abort()
 async function weights(name){
@@ -147,7 +188,8 @@ async function line(){
  return tok.decode(seq,{skip_special_tokens:true}).trim()
 }
 $('#read').onclick=action(async()=>{
- const mode=$('#mode').value,version=revision
+ if($('#qualityScore'))$('#qualityScore').textContent=''
+const mode=$('#mode').value,version=revision
  $('#result').value='';msg('Model tayyorlanmoqda…')
  try{
   let s=mode==='line'?await line():await ocr(paper,mode,msg)
