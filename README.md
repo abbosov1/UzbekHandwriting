@@ -46,3 +46,13 @@ python experiment.py
 - [data/trocr/tokenizer_config.json](https://huggingface.co/abduazizovanozima7/uzbek-trocr-line-v1/resolve/main/tokenizer_config.json)
 - [data/uzb.traineddata](https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/uzb.traineddata)
 - [data/uzb_cyrl.traineddata](https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/uzb_cyrl.traineddata)
+
+## CER bo‘yicha xatolarni ajratish
+
+“Aniqlikni tekshirish” bo‘limida to‘g‘ri matnga `o‘t`, natijaga `ot` kiriting. CER hisobida tushib qolgan, ortiqcha va almashtirilgan belgilar alohida sanaladi. Tenglashtirish yoqilganda so‘z ichidagi turli apostroflar bir xil hisoblanadi, apostrofning tushib qolishi esa xato. Bo‘sh natija 100% xato beradi.
+
+Hisob joriy matnga tegishli. Modelni baholash uchun natijani tahrirlashdan oldin tekshiring. Vaznlar o‘zgarmadi.
+
+```bash
+node --test test_quality.mjs
+```

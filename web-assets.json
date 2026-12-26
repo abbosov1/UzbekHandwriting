@@ -17,6 +17,7 @@
     "ort-wasm-simd-threaded.mjs",
     "ort-wasm-simd-threaded.wasm",
     "ort.wasm.min.mjs",
+    "quality.mjs",
     "rus.traineddata.gz",
     "tesseract-core-lstm.wasm.js",
     "tesseract-core-simd-lstm.wasm.js",

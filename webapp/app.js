@@ -63,7 +63,7 @@ $('#mode').onchange()
 // Page hosts may compress ONNX files. Progress uses decompressed bytes, not Content-Length.
 const meter=$('#modelLoad'),cancel=$('#cancelLoad')
 
-// Levenshtein distance with two rows and an explicit browser workload limit.
+import {measure} from './quality.mjs'
 function qualityPanel(){
  const editor=document.getElementById('result')
  const group=document.createElement('details')
@@ -76,26 +76,14 @@ function qualityPanel(){
  <output id="qualityScore" aria-live="polite"></output>`
  editor.after(group)
  const gold=group.querySelector('#gold'),norm=group.querySelector('#normalize'),out=group.querySelector('output')
- function units(text){
-  let s=text.normalize('NFC').trim()
-  if(norm.checked)s=s.toLowerCase().replace(/[’‘ʻʼ'`]/gu,'').replace(/[^\p{L}\p{N}\p{M}]+/gu,' ').trim()
-  return Array.from(s)
- }
  const clear=()=>out.textContent=''
  for(const elem of [editor,gold,norm])elem.addEventListener('input',clear)
  group.querySelector('#qualityClear').onclick=()=>{gold.value='';clear()}
  group.querySelector('#qualityRun').onclick=()=>{
-  const a=units(gold.value),b=units(editor.value)
-  if(!a.length||!b.length){out.textContent='To‘g‘ri matn va natija kerak.';return}
-  if(a.length*b.length>6e6){out.textContent='Matnni bo‘laklarga ajrating.';return}
-  let last=Uint32Array.from({length:b.length+1},(_,j)=>j),row=new Uint32Array(last.length)
-  for(let i=1;i<=a.length;i++){
-   row[0]=i
-   for(let j=1;j<=b.length;j++)row[j]=Math.min(last[j]+1,row[j-1]+1,last[j-1]+Number(a[i-1]!==b[j-1]))
-   ;[row,last]=[last,row]
-  }
-  const d=last[b.length]
-  out.textContent=`CER · ${(d*100/a.length).toFixed(2)}% · ${d} ta tahrir / ${a.length} ta belgi. Bu natija faqat ushbu namunaga tegishli.`
+  try {
+   const {total,edits,substitutions,deletions,insertions}=measure(gold.value,editor.value,norm.checked)
+   out.textContent=`CER · ${(edits*100/total).toFixed(2)}% · ${edits} ta tahrir / ${total} ta belgi. Almashtirilgan ${substitutions}, tushib qolgan ${deletions}, ortiqcha ${insertions}. Faqat ushbu namuna uchun.`
+  } catch (err) { out.textContent=err.message }
  }
 }
 qualityPanel()
