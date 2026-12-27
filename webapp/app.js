@@ -14,6 +14,7 @@ html('#work',`<div class="split" style="grid-template-columns:repeat(auto-fit,mi
 <div class="row"><button id="download" class="light">TXT yuklash</button><button class="light" id="copy">Nusxalash</button></div></div></div>`)
 const paper=$('#paper'),ctx=paper.getContext('2d',{willReadFrequently:true}),msg=t=>$('#msg').textContent=t
 let demo=true,pen=false,stream,model,revision=0
+const audit=createRecognitionAudit()
 const strokes=[]
 const undo=$('#undo')
 function remember(){
@@ -25,14 +26,14 @@ undo.onclick=()=>{
  const last=strokes.pop()
  if(!last)return
  if($('#qualityScore'))$('#qualityScore').textContent=''
-revision++;ctx.putImageData(last,0,0);undo.disabled=!strokes.length;$('#result').value='';msg('')
+revision++;audit.reset();ctx.putImageData(last,0,0);undo.disabled=!strokes.length;$('#result').value='';msg('')
 }
 paper.tabIndex=0
 paper.onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undo.click()}}
 
 function blank(w=1080,h=224){
  if($('#qualityScore'))$('#qualityScore').textContent=''
-revision++;strokes.length=0;undo.disabled=true;paper.width=w;paper.height=h;ctx.fillStyle='white';ctx.fillRect(0,0,w,h);ctx.lineWidth=6;ctx.strokeStyle='#18282b';ctx.lineCap='round';ctx.lineJoin='round';demo=false;$('#result').value='';msg('');notice('')
+revision++;audit.reset();strokes.length=0;undo.disabled=true;paper.width=w;paper.height=h;ctx.fillStyle='white';ctx.fillRect(0,0,w,h);ctx.lineWidth=6;ctx.strokeStyle='#18282b';ctx.lineCap='round';ctx.lineJoin='round';demo=false;$('#result').value='';msg('');notice('')
 }
 $('#clear').onclick=()=>blank()
 $('#demo').onclick=()=>{blank(1080,150);ctx.font='italic 55px monospace';ctx.fillStyle='#121212';ctx.fillText('Bugun havo juda yaxshi',32,92);demo=true}
@@ -44,7 +45,7 @@ function coords(e){
 paper.onpointerdown=e=>{if(pen||!e.isPrimary||e.button!==0)return
  if(demo)blank()
  if($('#qualityScore'))$('#qualityScore').textContent=''
-revision++;remember();paper.focus({preventScroll:true});paper.setPointerCapture(e.pointerId);pen=true
+revision++;audit.reset();remember();paper.focus({preventScroll:true});paper.setPointerCapture(e.pointerId);pen=true
  $('#result').value='';msg('');ctx.lineWidth=+$('#width').value
  ctx.beginPath();ctx.moveTo(...coords(e));ctx.lineTo(...coords(e));ctx.stroke()}
 paper.onpointermove=e=>{if(pen){ctx.lineTo(...coords(e));ctx.stroke()}}
@@ -58,18 +59,18 @@ function stop(){stream?.getTracks().forEach(t=>t.stop());stream=null;$('#camera'
 addEventListener('pagehide',stop);$('#stop').onclick=stop
 $('#camera').onclick=action(async()=>{const v=$('#cam');if(stream){draw(v,v.videoWidth,v.videoHeight);stop();return}
  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});v.srcObject=stream;await v.play();v.hidden=$('#stop').hidden=false;$('#camera').textContent='Surat olish'})
-$('#mode').onchange=()=>$('#size').textContent=$('#mode').value==='line'?'TrOCR · ilk yuklash 393 MB atrofida. Kompyuter tavsiya etiladi. Faqat bitta satrni yaqinroq oling.':'Tesseract · til va brauzerga qarab 5–8 MB.'
+$('#mode').onchange=()=>{revision++;audit.reset();if($('#qualityScore'))$('#qualityScore').textContent='';$('#result').value='';$('#size').textContent=$('#mode').value==='line'?'TrOCR · ilk yuklash 393 MB atrofida. Kompyuter tavsiya etiladi. Faqat bitta satrni yaqinroq oling.':'Tesseract · til va brauzerga qarab 5–8 MB.'}
 $('#mode').onchange()
 // Page hosts may compress ONNX files. Progress uses decompressed bytes, not Content-Length.
 const meter=$('#modelLoad'),cancel=$('#cancelLoad')
 
-import {measure} from './quality.mjs'
+import {createRecognitionAudit} from './quality.mjs'
 function qualityPanel(){
  const editor=document.getElementById('result')
  const group=document.createElement('details')
  group.id='quality'
  group.innerHTML=`<summary>Aniqlikni tekshirish · CER</summary>
- <p>To‘g‘ri matnni kiriting. Tahrirdan oldingi natija bilan tekshiring. Kichik qiymat yaxshiroq.</p>
+ <p>To‘g‘ri matnni kiriting. CER asl, tahrirlanmagan OCR natijasidan hisoblanadi. Tahrirlar bahoni o‘zgartirmaydi. Kichik qiymat yaxshiroq.</p>
  <label>To‘g‘ri matn<textarea id="gold" maxlength="2200" rows="3"></textarea></label>
  <label><input type="checkbox" id="normalize" checked> Katta-kichik harf, tinish belgilari va ortiqcha bo‘shliqlarni tenglashtirish</label>
  <div class="hintRow"><button type="button" class="compact" id="qualityRun">Xatoni hisoblash</button><button type="button" class="compact" id="qualityClear">Tozalash</button></div>
@@ -77,11 +78,11 @@ function qualityPanel(){
  editor.after(group)
  const gold=group.querySelector('#gold'),norm=group.querySelector('#normalize'),out=group.querySelector('output')
  const clear=()=>out.textContent=''
- for(const elem of [editor,gold,norm])elem.addEventListener('input',clear)
+ for(const elem of [gold,norm])elem.addEventListener('input',clear)
  group.querySelector('#qualityClear').onclick=()=>{gold.value='';clear()}
  group.querySelector('#qualityRun').onclick=()=>{
   try {
-   const {total,edits,substitutions,deletions,insertions}=measure(gold.value,editor.value,norm.checked)
+   const {total,edits,substitutions,deletions,insertions}=audit.score(gold.value,revision,$('#mode').value,norm.checked)
    out.textContent=`CER · ${(edits*100/total).toFixed(2)}% · ${edits} ta tahrir / ${total} ta belgi. Almashtirilgan ${substitutions}, tushib qolgan ${deletions}, ortiqcha ${insertions}. Faqat ushbu namuna uchun.`
   } catch (err) { out.textContent=err.message }
  }
@@ -178,11 +179,12 @@ async function line(){
 $('#read').onclick=action(async()=>{
  if($('#qualityScore'))$('#qualityScore').textContent=''
 const mode=$('#mode').value,version=revision
+ audit.reset()
  $('#result').value='';msg('Model tayyorlanmoqda…')
  try{
   let s=mode==='line'?await line():await ocr(paper,mode,msg)
   if(version!==revision||mode!==$('#mode').value)return msg('Kiritilgan rasm yoki til o‘zgardi. Qayta tahlil qiling.')
-  $('#result').value=s;msg(s?'Matnni asl rasm bilan solishtiring.':'Matn topilmadi. Yaqinroq rasm tanlang.')
+  audit.record(s,version,mode);$('#result').value=s;msg(s?'Matnni asl rasm bilan solishtiring.':'Matn topilmadi. Yaqinroq rasm tanlang.')
  }catch(e){if(e.name==='AbortError'){msg('Yuklash bekor qilindi. Qayta urinib ko‘rishingiz mumkin.');return}msg('Model ochilmadi. Bosma matn rejimini ham sinab ko‘ring.');throw e}
 })
 $('#download').onclick=()=>!$('#result').value.trim()?msg('Avval matnni taning yoki kiriting.'):save('matn.txt',$('#result').value)

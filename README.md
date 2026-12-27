@@ -56,3 +56,15 @@ Hisob joriy matnga tegishli. Modelni baholash uchun natijani tahrirlashdan oldin
 ```bash
 node --test test_quality.mjs
 ```
+
+### Mustaqil qo‘lyozma baholash
+
+CER paneli tahrirlangan matnni emas, joriy rasm va tanlangan modelning asl OCR javobini o‘lchaydi. Rasm yoki model o‘zgarsa, eski baho bekor qilinadi. Masalan, asl `ot` qo‘lda `o‘t` deb tuzatilganda ham OCR xatosi saqlanadi.
+
+```sh
+node evaluate_handwriting.mjs manifest.json
+```
+
+JSON massivida noyob `id`, taxallusli `writer_id`, `split` (train/validation/test) kerak. Test uchun `kind: "handwritten"`, tekshirilgan `reference`, tahrirlanmagan `prediction`, `reference_verified: true`, `license_or_consent` yozuvi kerak. Yozuvchilar splitlar o‘rtasida kesishsa, takroriy ID yoki sintetik test bo‘lsa dastur to‘xtaydi. Mikro CER va yozuvchi bo‘yicha median CER chiqariladi. Rozilik va reference ma’lumoti manifest taqdim etuvchisi tomonidan tasdiqlanadi; upstream model trening ma’lumotlari bilan kesishish yo‘qligi mustaqil tasdiqlanmaydi.
+
+[TrOCR model kartasi](https://huggingface.co/abduazizovanozima7/uzbek-trocr-line-v1) MIT litsenziyasi va o‘z qo‘lyozma datasetida o‘qitilganini bildiradi. Bu korpus mustaqil test hisoblanmadi. Yozuvchi ajratilishi va rozilik/litsenziyasi tasdiqlangan yangi korpus bo‘lmagani uchun model aniqligi bo‘yicha yangi da’vo yoki vaznlar o‘zgarishi yo‘q.

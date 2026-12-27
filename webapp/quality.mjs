@@ -35,3 +35,17 @@ export function measure(reference, prediction, normalize=true) {
   const edits=cost[b.length], substitutions=sub[b.length], deletions=del[b.length]
   return {total:a.length, edits, substitutions, deletions, insertions:edits-substitutions-deletions}
 }
+
+// Raw OCR output must remain independent of the user's editable transcript.
+export function createRecognitionAudit() {
+  let raw=null
+  return {
+    reset(){raw=null},
+    record(text,revision,mode){raw={text,revision,mode}},
+    available(revision,mode){return raw!==null&&raw.revision===revision&&raw.mode===mode},
+    score(reference,revision,mode,normalize=true){
+      if(!this.available(revision,mode)) throw Error('Avval joriy rasmni taniting.')
+      return measure(reference,raw.text,normalize)
+    }
+  }
+}
