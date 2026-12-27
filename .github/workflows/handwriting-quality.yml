@@ -15,7 +15,7 @@ jobs:
         with:
           node-version: '22'
       - run: node --input-type=module --check < webapp/app.js
-      - run: node --test test_quality.mjs
+      - run: node --test test_quality.mjs test_upload_race.mjs
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

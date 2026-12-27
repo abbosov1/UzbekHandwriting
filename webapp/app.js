@@ -14,6 +14,8 @@ html('#work',`<div class="split" style="grid-template-columns:repeat(auto-fit,mi
 <div class="row"><button id="download" class="light">TXT yuklash</button><button class="light" id="copy">Nusxalash</button></div></div></div>`)
 const paper=$('#paper'),ctx=paper.getContext('2d',{willReadFrequently:true}),msg=t=>$('#msg').textContent=t
 let demo=true,pen=false,stream,model,revision=0
+let uploadRequest=0,uploadPending=false
+function cancelUpload(){uploadRequest++;uploadPending=false}
 const audit=createRecognitionAudit()
 const strokes=[]
 const undo=$('#undo')
@@ -25,6 +27,7 @@ function remember(){
 undo.onclick=()=>{
  const last=strokes.pop()
  if(!last)return
+ cancelUpload()
  if($('#qualityScore'))$('#qualityScore').textContent=''
 revision++;audit.reset();ctx.putImageData(last,0,0);undo.disabled=!strokes.length;$('#result').value='';msg('')
 }
@@ -32,6 +35,7 @@ paper.tabIndex=0
 paper.onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undo.click()}}
 
 function blank(w=1080,h=224){
+ cancelUpload()
  if($('#qualityScore'))$('#qualityScore').textContent=''
 revision++;audit.reset();strokes.length=0;undo.disabled=true;paper.width=w;paper.height=h;ctx.fillStyle='white';ctx.fillRect(0,0,w,h);ctx.lineWidth=6;ctx.strokeStyle='#18282b';ctx.lineCap='round';ctx.lineJoin='round';demo=false;$('#result').value='';msg('');notice('')
 }
@@ -44,6 +48,7 @@ function coords(e){
 }
 paper.onpointerdown=e=>{if(pen||!e.isPrimary||e.button!==0)return
  if(demo)blank()
+ cancelUpload()
  if($('#qualityScore'))$('#qualityScore').textContent=''
 revision++;audit.reset();remember();paper.focus({preventScroll:true});paper.setPointerCapture(e.pointerId);pen=true
  $('#result').value='';msg('');ctx.lineWidth=+$('#width').value
@@ -54,7 +59,31 @@ function draw(im,w,h){
  const s=Math.min(1,1900/Math.max(w,h))
  blank(Math.max(1,Math.round(w*s)),Math.max(1,Math.round(h*s)));ctx.drawImage(im,0,0,paper.width,paper.height)
 }
-$('#file').onchange=action(async e=>{let f=e.target.files[0];if(!f)return;if(f.size>12e6)throw Error('12 MB gacha rasm tanlang');const im=await createImageBitmap(f);draw(im,im.width,im.height);im.close();e.target.value=''})
+$('#file').onchange=action(async e=>{
+ const f=e.target.files[0];if(!f)return
+ // Reset immediately so selecting the same file after a failed decode works.
+ e.target.value=''
+ const ticket=++uploadRequest
+ uploadPending=true;revision++;audit.reset()
+ if($('#qualityScore'))$('#qualityScore').textContent=''
+ $('#result').value='';msg('Rasm ochilmoqda…')
+ let im,painting=false
+ try{
+  if(f.size>12e6)throw Error('12 MB gacha rasm tanlang')
+  im=await createImageBitmap(f)
+  // A newer image selection, clear, drawing, undo or camera capture wins.
+  if(ticket!==uploadRequest)return
+  painting=true
+  draw(im,im.width,im.height)
+ }catch(e){
+  if(ticket!==uploadRequest&&!painting)return
+  msg('Rasm ochilmadi. Boshqa rasm tanlang yoki avvalgi rasmni qayta taniting.')
+  throw e
+ }finally{
+  im?.close()
+  if(ticket===uploadRequest)uploadPending=false
+ }
+})
 function stop(){stream?.getTracks().forEach(t=>t.stop());stream=null;$('#camera').textContent='Kamera';$('#stop').hidden=$('#cam').hidden=true}
 addEventListener('pagehide',stop);$('#stop').onclick=stop
 $('#camera').onclick=action(async()=>{const v=$('#cam');if(stream){draw(v,v.videoWidth,v.videoHeight);stop();return}
@@ -177,15 +206,16 @@ async function line(){
  return tok.decode(seq,{skip_special_tokens:true}).trim()
 }
 $('#read').onclick=action(async()=>{
+ if(uploadPending)return msg('Rasm ochilmoqda. Kuting…')
  if($('#qualityScore'))$('#qualityScore').textContent=''
 const mode=$('#mode').value,version=revision
  audit.reset()
  $('#result').value='';msg('Model tayyorlanmoqda…')
  try{
   let s=mode==='line'?await line():await ocr(paper,mode,msg)
-  if(version!==revision||mode!==$('#mode').value)return msg('Kiritilgan rasm yoki til o‘zgardi. Qayta tahlil qiling.')
+  if(version!==revision||mode!==$('#mode').value)return
   audit.record(s,version,mode);$('#result').value=s;msg(s?'Matnni asl rasm bilan solishtiring.':'Matn topilmadi. Yaqinroq rasm tanlang.')
- }catch(e){if(e.name==='AbortError'){msg('Yuklash bekor qilindi. Qayta urinib ko‘rishingiz mumkin.');return}msg('Model ochilmadi. Bosma matn rejimini ham sinab ko‘ring.');throw e}
+ }catch(e){if(version!==revision||mode!==$('#mode').value)return;if(e.name==='AbortError'){msg('Yuklash bekor qilindi. Qayta urinib ko‘rishingiz mumkin.');return}msg('Model ochilmadi. Bosma matn rejimini ham sinab ko‘ring.');throw e}
 })
 $('#download').onclick=()=>!$('#result').value.trim()?msg('Avval matnni taning yoki kiriting.'):save('matn.txt',$('#result').value)
 $('#copy').onclick=action(async()=>{if(!$('#result').value.trim())return msg('Avval matnni taning yoki kiriting.');await navigator.clipboard.writeText($('#result').value);msg('Nusxalandi.')})
