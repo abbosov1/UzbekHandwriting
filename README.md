@@ -84,3 +84,13 @@ Bu model aniqligi sinovi emas. O‘zbek lotin/kirill qo‘lyozmasi uchun yangi, 
 - [Uzbek Latin handwritten character recognition maqolasi](https://devos.uz/article.php?id=5717) 155 yozuvchidan 27 300 belgi namunasini bildiradi. Yuklanadigan, aniq litsenziyali satr korpusi va yozuvchi bo‘yicha manifest tasdiqlanmadi; alohida belgi aniqligi satr CER/WER bilan teng emas.
 
 Mustaqil haqiqiy qo‘lyozma CER/WER hali o‘lchanmagan; vaznlar o‘zgarmadi. Keyingi sinov uchun roziligi yoki aniq qayta foydalanish litsenziyasi bor, taxallusli yozuvchi identifikatori, tekshirilgan satr transkripsiyasi va manbasi ko‘rsatilgan lotin va kirill namunalar kerak. Ruscha yoki bosma matn natijalarini o‘zbek qo‘lyozmasi aniqligi sifatida keltirmaslik kerak.
+
+### 2026-yil 28-dekabr: rasmni asinxron yuklash
+
+Yangi rasm tanlanganda avvalgi OCR matni va CER bekor qilinadi; rasm dekodlanguncha OCR boshlanmaydi. Yangi yuklash, tozalash, chizish, ortga qaytish yoki kamera surati eski dekodlash natijasi bilan almashtirilmaydi. Joriy rasm ochilmasa xato ko‘rsatiladi va shu faylni qayta tanlash mumkin. Avvalgi OCR so‘rovi kech tugasa, uning matni yoki xatosi yangi rasmga ko‘chmaydi.
+
+```sh
+node --test test_quality.mjs test_upload_race.mjs
+```
+
+Asl ilovaning hodisa ishlovchilari, haqiqiy CER yordamchisi va sun’iy kechiktirilgan rasm dekoderi/OCR bilan 8 ta regressiya sinovi bajarildi. Boshlang‘ich versiyada 7 tasi muvaffaqiyatsiz, yangilanganida 8 tasi o‘tdi. Bu haqiqiy brauzer yoki model aniqligi sinovi emas; model vaznlari, tayyorlash algoritmi va dataset o‘zgarmadi.
