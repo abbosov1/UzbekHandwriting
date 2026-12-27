@@ -68,3 +68,19 @@ node evaluate_handwriting.mjs manifest.json
 JSON massivida noyob `id`, taxallusli `writer_id`, `split` (train/validation/test) kerak. Test uchun `kind: "handwritten"`, tekshirilgan `reference`, tahrirlanmagan `prediction`, `reference_verified: true`, `license_or_consent` yozuvi kerak. Yozuvchilar splitlar o‘rtasida kesishsa, takroriy ID yoki sintetik test bo‘lsa dastur to‘xtaydi. Mikro CER va yozuvchi bo‘yicha median CER chiqariladi. Rozilik va reference ma’lumoti manifest taqdim etuvchisi tomonidan tasdiqlanadi; upstream model trening ma’lumotlari bilan kesishish yo‘qligi mustaqil tasdiqlanmaydi.
 
 [TrOCR model kartasi](https://huggingface.co/abduazizovanozima7/uzbek-trocr-line-v1) MIT litsenziyasi va o‘z qo‘lyozma datasetida o‘qitilganini bildiradi. Bu korpus mustaqil test hisoblanmadi. Yozuvchi ajratilishi va rozilik/litsenziyasi tasdiqlangan yangi korpus bo‘lmagani uchun model aniqligi bo‘yicha yangi da’vo yoki vaznlar o‘zgarishi yo‘q.
+
+### 2026-yil 27-dekabr: tasvir kiritish va yangi dataset tekshiruvi
+
+Python OCR kirishida shaffof PNG rasmlar oq fonda birlashtiriladi, brauzer kabi. Avval yashirin RGB kanali qora bo‘lgan shaffof fon qora siyoh bilan bir xil bo‘lib qolardi. Piksel sinovlari shaffof fon, yarim shaffof siyoh, palitra shaffofligi, RGB va EXIF yo‘nalishini tekshiradi:
+
+```sh
+python -m unittest -v test_input_pixels.py
+```
+
+Bu model aniqligi sinovi emas. O‘zbek lotin/kirill qo‘lyozmasi uchun yangi, qonuniy va manba/yozuvchi bo‘yicha alohida test qidirildi:
+
+- [TrOCR model kartasi](https://huggingface.co/abduazizovanozima7/uzbek-trocr-line-v1) o‘zining 10 368 satrli o‘quv korpusini va GPT-4o OCR yorliqlarini bildiradi; datasetga kirish, yozuvchi ajratilishi va yorliqlarni mustaqil tekshirish tasdiqlanmadi. O‘quv korpusi mustaqil test sifatida ishlatilmadi.
+- [Turkic OCR generated data](https://huggingface.co/datasets/treoa/turkic-ocr-generated-data) CC BY-SA 4.0; simulyatsiya qilingan qo‘lyozma real qo‘lyozma benchmarki sifatida ishlatilmadi.
+- [Uzbek Latin handwritten character recognition maqolasi](https://devos.uz/article.php?id=5717) 155 yozuvchidan 27 300 belgi namunasini bildiradi. Yuklanadigan, aniq litsenziyali satr korpusi va yozuvchi bo‘yicha manifest tasdiqlanmadi; alohida belgi aniqligi satr CER/WER bilan teng emas.
+
+Mustaqil haqiqiy qo‘lyozma CER/WER hali o‘lchanmagan; vaznlar o‘zgarmadi. Keyingi sinov uchun roziligi yoki aniq qayta foydalanish litsenziyasi bor, taxallusli yozuvchi identifikatori, tekshirilgan satr transkripsiyasi va manbasi ko‘rsatilgan lotin va kirill namunalar kerak. Ruscha yoki bosma matn natijalarini o‘zbek qo‘lyozmasi aniqligi sifatida keltirmaslik kerak.
