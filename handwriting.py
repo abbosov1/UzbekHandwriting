@@ -15,7 +15,12 @@ def pixels(raw):
     image = Image.open(io.BytesIO(raw))
     if image.width * image.height > 12000000:
         raise ValueError("Rasm 12 megapikseldan katta")
-    return ImageOps.exif_transpose(image).convert("RGB")
+    # Preserve the visible ink rather than the hidden RGB channels of transparent PNGs.
+    # Browser canvas already composites uploads onto white paper.
+    rgba = ImageOps.exif_transpose(image).convert("RGBA")
+    paper = Image.new("RGB", rgba.size, "white")
+    paper.paste(rgba, mask=rgba.getchannel("A"))
+    return paper
 
 
 def printed(image):

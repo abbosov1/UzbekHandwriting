@@ -16,3 +16,8 @@ jobs:
           node-version: '22'
       - run: node --input-type=module --check < webapp/app.js
       - run: node --test test_quality.mjs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install Pillow==11.3.0
+      - run: python -m unittest -v test_input_pixels.py
