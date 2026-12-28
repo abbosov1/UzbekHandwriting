@@ -2,7 +2,7 @@ import {test,before,after} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 
-const source = Object.fromEntries(['app.js','tools.js','quality.mjs'].map(name=>[name,readFileSync(new URL('./webapp/'+name,import.meta.url),'utf8')]))
+const source = Object.fromEntries(['app.js','tools.js','quality.mjs','decode-line.mjs'].map(name=>[name,readFileSync(new URL('./webapp/'+name,import.meta.url),'utf8')]))
 const dataURL=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64')
 let id=0
 const originalWarn=console.warn
@@ -36,7 +36,8 @@ async function fixture(){
  globalThis.createImageBitmap=file=>new Promise((resolve,reject)=>decodes.set(file.name,{resolve,reject}))
  const app=source['app.js'].replace("'./tools.js'",JSON.stringify(dataURL(source['tools.js'])))
   .replace("'./quality.mjs'",JSON.stringify(dataURL(source['quality.mjs'])))
-  .replace("'./ocr.js'",JSON.stringify(dataURL("export async function ocr(canvas){return globalThis.fakeOCR(canvas)}")))
+  .replace("'./decode-line.mjs'",JSON.stringify(dataURL(source['decode-line.mjs'])))
+  .replace("'./ocr.js'",JSON.stringify(dataURL("export async function ocr(canvas,lang,log){return globalThis.fakeOCR(canvas,lang,log)}")))
  await import(dataURL(app+'\n// fixture '+(++id)))
  const file=el('file')
  function choose(name,size=1){file.files=[{name,size}];file.value=name;return file.onchange({currentTarget:file,target:file,preventDefault(){}})}
@@ -135,4 +136,19 @@ test('current canvas drawing failure still reports an error and releases the bit
  assert.match(f.el('notice').textContent,/paint rejected/)
  const retry=f.choose('valid');f.resolve('valid');await retry
  assert.equal(f.paper.content,'valid')
+})
+
+test('obsolete recognition progress cannot overwrite the new image status',async()=>{
+ const f=await fixture()
+ let finish,progress
+ globalThis.fakeOCR=(_canvas,_lang,log)=>new Promise(resolve=>{finish=resolve;progress=log})
+ const old=f.el('read').click()
+ progress('old current progress')
+ assert.equal(f.el('msg').textContent,'old current progress')
+ const pending=f.choose('scan')
+ progress('old stale progress')
+ assert.match(f.el('msg').textContent,/Rasm ochilmoqda/)
+ finish('old text');await old
+ f.resolve('scan');await pending
+ assert.equal(f.el('result').value,'')
 })
