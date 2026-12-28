@@ -1,5 +1,6 @@
 import {$,html,load,action,notice,save} from './tools.js'
 import {ocr} from './ocr.js'
+import {decodeLine} from './decode-line.mjs'
 html('#work',`<div class="split" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr))">
 <div class="panel stack"><div class="between"><h2>Yozuv maydoni</h2><div class="row"><button id="demo" class="light sm">Namuna</button><button id="clear" class="light sm">Tozalash</button></div></div>
 <canvas id="paper" aria-label="Barmoq yoki sichqoncha bilan yozing" width="1080" height="224" style="width:100%;touch-action:none;border:1px solid #b5c9c4;border-radius:9px;cursor:crosshair"></canvas>
@@ -120,7 +121,7 @@ qualityPanel()
 
 let request
 cancel.onclick=()=>request?.abort()
-async function weights(name){
+async function weights(name,log){
  const url=new URL('./'+name+'.onnx',location.href).href
  const label=name==='encoder'?'1/2 · Tasvir modeli':'2/2 · Matn modeli'
  // The pinned local and CI exports have different encoder sizes.
@@ -133,7 +134,7 @@ async function weights(name){
  request=controller
  meter.hidden=false;meter.value=0;meter.max=total;cancel.hidden=false
  const source=hit?'keshdan o‘qilmoqda':'yuklanmoqda'
- msg(label+' '+source+'…')
+ log(label+' '+source+'…')
  try{
   const res=hit||await fetch(url,{signal:controller.signal})
   if(!res.ok)throw Error('Yuklashda xato · HTTP '+res.status)
@@ -149,12 +150,12 @@ async function weights(name){
    bytes.set(value,n);n+=value.length
    if(performance.now()-last>200||n===total){
     last=performance.now();meter.value=n
-    msg(label+' '+source+' · '+Math.floor(n*100/total)+'% · '+(n/1e6).toFixed(1)+' / '+Math.round(total/1e6)+' MB')
+    log(label+' '+source+' · '+Math.floor(n*100/total)+'% · '+(n/1e6).toFixed(1)+' / '+Math.round(total/1e6)+' MB')
    }
   }
   if(!sizes.includes(n))throw Error('Fayl to‘liq yuklanmadi. Qayta urinib ko‘ring.')
   if(cache&&!hit){
-   cancel.hidden=true;msg(label+' · brauzerga saqlanmoqda…')
+   cancel.hidden=true;log(label+' · brauzerga saqlanmoqda…')
    try{await cache.put(url,new Response(bytes.subarray(0,n)))}catch{}
   }
   return bytes.subarray(0,n)
@@ -163,12 +164,12 @@ async function weights(name){
   throw e
  }finally{request=null;meter.hidden=true;cancel.hidden=true}
 }
-async function start(){
+async function start(log){
  const ort=await import('./ort.wasm.min.mjs'),{Tokenizer}=await import('./tokenizers.min.mjs')
  ort.env.wasm.numThreads=1;ort.env.wasm.wasmPaths=new URL('./',location.href).href
  async function create(name){
-  const data=await weights(name)
-  msg(name==='encoder'?'Tasvir modeli ochilmoqda…':'Matn modeli ochilmoqda…')
+  const data=await weights(name,log)
+  log(name==='encoder'?'Tasvir modeli ochilmoqda…':'Matn modeli ochilmoqda…')
   return ort.InferenceSession.create(data,{executionProviders:['wasm'],graphOptimizationLevel:'basic'})
  }
  const enc=await create('encoder')
@@ -180,7 +181,7 @@ async function start(){
   await enc.release();await dec?.release();throw e
  }
 }
-async function line(){
+async function line(current,log){
  const w=paper.width,h=paper.height,px=ctx.getImageData(0,0,w,h).data
  let a=w,b=h,c=0,d=0
  for(let i=0;i<w*h;i++)if(px[4*i]+px[4*i+1]+px[4*i+2]<495){let x=i%w,y=Math.floor(i/w);a=Math.min(a,x);b=Math.min(b,y);c=Math.max(c,x);d=Math.max(d,y)}
@@ -189,33 +190,23 @@ async function line(){
  g.imageSmoothingQuality='high';g.drawImage(paper,a,b,c-a+1,d-b+1,12,94,360,196)
  const z=g.getImageData(0,0,384,384).data,L=384*384,arr=new Float32Array(3*L)
  for(let i=0;i<L;i++)for(let j=0;j<3;j++)arr[j*L+i]=z[4*i+j]/127.5-1
- const {ort,enc,dec,tok}=await (model??=start().catch(e=>{model=null;throw e}))
- const {states}=await enc.run({pixels:new ort.Tensor('float32',arr,[1,3,384,384])})
- const seq=[2]
- for(let i=0;i<72;i++){
-  const {logits}=await dec.run({states,tokens:new ort.Tensor('int64',BigInt64Array.from(seq,BigInt),[1,seq.length])})
-  let best=0,v=logits.data
-  for(let t=2;t<seq.length;t++)if(seq[t-2]===seq.at(-2)&&seq[t-1]===seq.at(-1))v[seq[t]]=-Infinity
-  for(let j=1;j<v.length;j++)if(v[j]>v[best])best=j
-  logits.dispose()
-  if(best===2)break
-  seq.push(best);msg('O‘qilmoqda · '+tok.decode(seq,{skip_special_tokens:true}))
-  await new Promise(resolve=>setTimeout(resolve,0))
- }
- states.dispose()
- return tok.decode(seq,{skip_special_tokens:true}).trim()
+ if(!current())return null
+ const loaded=await (model??=start(log).catch(e=>{model=null;throw e}))
+ return decodeLine(loaded,arr,current,log)
 }
 $('#read').onclick=action(async()=>{
  if(uploadPending)return msg('Rasm ochilmoqda. Kuting…')
  if($('#qualityScore'))$('#qualityScore').textContent=''
-const mode=$('#mode').value,version=revision
+ const mode=$('#mode').value,version=revision
+ const current=()=>version===revision&&mode===$('#mode').value
+ const log=s=>{if(current())msg(s)}
  audit.reset()
  $('#result').value='';msg('Model tayyorlanmoqda…')
  try{
-  let s=mode==='line'?await line():await ocr(paper,mode,msg)
-  if(version!==revision||mode!==$('#mode').value)return
+  let s=mode==='line'?await line(current,log):await ocr(paper,mode,log)
+  if(!current())return
   audit.record(s,version,mode);$('#result').value=s;msg(s?'Matnni asl rasm bilan solishtiring.':'Matn topilmadi. Yaqinroq rasm tanlang.')
- }catch(e){if(version!==revision||mode!==$('#mode').value)return;if(e.name==='AbortError'){msg('Yuklash bekor qilindi. Qayta urinib ko‘rishingiz mumkin.');return}msg('Model ochilmadi. Bosma matn rejimini ham sinab ko‘ring.');throw e}
+ }catch(e){if(!current())return;if(e.name==='AbortError'){msg('Yuklash bekor qilindi. Qayta urinib ko‘rishingiz mumkin.');return}msg('Model ochilmadi. Bosma matn rejimini ham sinab ko‘ring.');throw e}
 })
 $('#download').onclick=()=>!$('#result').value.trim()?msg('Avval matnni taning yoki kiriting.'):save('matn.txt',$('#result').value)
 $('#copy').onclick=action(async()=>{if(!$('#result').value.trim())return msg('Avval matnni taning yoki kiriting.');await navigator.clipboard.writeText($('#result').value);msg('Nusxalandi.')})

@@ -7,6 +7,7 @@
     "app.js",
     "assist.js",
     "common.css",
+    "decode-line.mjs",
     "decoder.onnx",
     "encoder.onnx",
     "eng.traineddata.gz",
