@@ -46,3 +46,89 @@ test('writer split aggregate and guards (invented metadata only, not OCR perform
  assert.throws(()=>evaluateWriterSplit([tr,{...a,license_or_consent:''}]))
  assert.throws(()=>evaluateWriterSplit([a]))
 })
+
+import {decodeLine} from './webapp/decode-line.mjs'
+
+function decoderFixture(staleAt,failAt){
+ let current=true,calls=0
+ const released=[],logs=[]
+ class Tensor {
+  constructor(type){this.type=type}
+  dispose(){released.push(this.type)}
+ }
+ const m={
+  ort:{Tensor},
+  enc:{run:async()=>{if(staleAt==='encoder')current=false;return {states:{dispose(){released.push('states')}}}}},
+  dec:{run:async()=>{
+   calls++
+   if(failAt===calls)throw Error('fixture decoder failure')
+   if(staleAt==='decoder')current=false
+   const data=new Float32Array(8);data[calls===3?2:3+calls]=9
+   return {logits:{data,dispose(){released.push('logits')}}}
+  }},
+  tok:{decode:seq=>seq.slice(1).join(' ')}
+ }
+ const run=()=>decodeLine(m,new Float32Array(3*384*384),()=>current,s=>logs.push(s),async()=>{if(staleAt==='yield')current=false})
+ return {run,released,logs,calls:()=>calls}
+}
+
+test('current TrOCR run retains greedy output and releases all per-run tensors',async()=>{
+ const f=decoderFixture()
+ assert.equal(await f.run(),'4 5')
+ assert.equal(f.calls(),3)
+ assert.deepEqual(f.logs,['O‘qilmoqda · 4','O‘qilmoqda · 4 5'])
+ assert.deepEqual(f.released,['float32','logits','int64','logits','int64','logits','int64','states'])
+})
+test('obsolete TrOCR run stops after a yield without publishing later tokens',async()=>{
+ const f=decoderFixture('yield')
+ assert.equal(await f.run(),null)
+ assert.equal(f.calls(),1)
+ assert.deepEqual(f.logs,['O‘qilmoqda · 4'])
+ assert.deepEqual(f.released,['float32','logits','int64','states'])
+})
+test('obsolete TrOCR run after in-flight encoder or decoder releases tensors without publishing',async()=>{
+ const enc=decoderFixture('encoder')
+ assert.equal(await enc.run(),null)
+ assert.equal(enc.calls(),0)
+ assert.deepEqual(enc.logs,[])
+ assert.deepEqual(enc.released,['float32','states'])
+ const dec=decoderFixture('decoder')
+ assert.equal(await dec.run(),null)
+ assert.equal(dec.calls(),1)
+ assert.deepEqual(dec.logs,[])
+ assert.deepEqual(dec.released,['float32','logits','int64','states'])
+})
+test('TrOCR decoder failure releases input and encoder state',async()=>{
+ const f=decoderFixture(undefined,2)
+ await assert.rejects(f.run(),/fixture decoder failure/)
+ assert.equal(f.calls(),2)
+ assert.deepEqual(f.released,['float32','logits','int64','int64','states'])
+})
+
+test('Tesseract cached worker routes progress only to the current recognition',async()=>{
+ const source=await import('./webapp/ocr.js')
+ const previousTesseract=globalThis.Tesseract, previousLocation=globalThis.location
+ const first=[],second=[]
+ let workers=0,steps=0
+ try{
+  globalThis.location={href:'https://example.invalid/'}
+  globalThis.Tesseract={createWorker:async(_lang,_oem,opts)=>{
+   workers++
+   opts.logger({status:'load',progress:1})
+   return {recognize:async()=>{
+    opts.logger({status:'recognize',progress:++steps/2})
+    return {data:{text:' synthetic '}}
+   }}
+  }}
+  assert.equal(await source.ocr({},'uzb',s=>first.push(s)),'synthetic')
+  assert.equal(await source.ocr({},'uzb',s=>second.push(s)),'synthetic')
+  assert.equal(workers,1)
+  assert.deepEqual(first,['load · 100%','recognize · 50%'])
+  assert.deepEqual(second,['recognize · 100%'])
+ }finally{
+  if(previousTesseract===undefined)delete globalThis.Tesseract
+  else globalThis.Tesseract=previousTesseract
+  if(previousLocation===undefined)delete globalThis.location
+  else globalThis.location=previousLocation
+ }
+})
