@@ -94,3 +94,15 @@ node --test test_quality.mjs test_upload_race.mjs
 ```
 
 Asl ilovaning hodisa ishlovchilari, haqiqiy CER yordamchisi va sun’iy kechiktirilgan rasm dekoderi/OCR bilan 8 ta regressiya sinovi bajarildi. Boshlang‘ich versiyada 7 tasi muvaffaqiyatsiz, yangilanganida 8 tasi o‘tdi. Bu haqiqiy brauzer yoki model aniqligi sinovi emas; model vaznlari, tayyorlash algoritmi va dataset o‘zgarmadi.
+
+### 2026-yil 28-dekabr: TrOCR satri tugallanishini ochiq ko‘rsatish
+
+Brauzer 72 ta dekoder qadamidan keyin tugash tokeni (`2`) kelmasa, natija tahrirlash uchun saqlanadi, lekin satr to‘liq bo‘lmasligi haqida alohida ogohlantirish chiqadi. Takrorlanishni cheklash qoidasi eng yuqori ball olgan tokenni almashtirsa, takroriy so‘zlarni asl rasm bilan tekshirish eslatiladi. Tugash tokeni kelishi matnning to‘g‘riligini kafolatlamaydi. Ogohlantirish nusxalashdan keyin ham qoladi, yangi rasm/model yoki yangi OCR sinovida tozalanadi. Bosma OCR va CER hisoblash o‘zgarmadi.
+
+Aniq brauzer tokenizatori bilan yozma sintetik misol: `Men kitob o‘qiyman, men kitob o‘qiyman.` (20 token) ichida 6 ta takrorlangan uch tokenli ketma-ketlik bor; `Bugun havo juda yaxshi` (9 token) ichida bunday ketma-ketlik yo‘q. Modelning eng yuqori logitini sun’iy boshqaruvchi sinov mavjud cheklov to‘g‘ri takrorlanishni ham almashtirishi mumkinligini ko‘rsatdi. Cheklovni to‘rt martalik takrorlanishda to‘xtatuvchi muqobil usul bilan almashtirish qisqa qonuniy takrorni saqladi, ammo uzun qonuniy takrorni noto‘g‘ri to‘xtatdi. Shu sababli dekoder tanlovi, 72 qadam chegarasi va vaznlar o‘zgartirilmadi; faqat natijaning holati ko‘rsatildi.
+
+```sh
+node --test test_quality.mjs test_upload_race.mjs
+```
+
+Sun’iy logitlar va ilovaning haqiqiy hodisa ishlovchilari (soxta DOM/ONNX bilan) tekshirildi: yakuniy qonuniy qadamdagi EOS, tugash tokenisiz chegara, takroriy token, bir xil ikki tokenli prefiksdan keyingi boshqa token, bo‘sh natija, eski ishlovning bekor qilinishi va bosma OCR nazoratlari. Bu qo‘lyozma aniqligi sinovi emas; haqiqiy qo‘lyozmada CER/WER o‘zgarishi haqida yangi da’vo yo‘q.

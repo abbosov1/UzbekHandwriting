@@ -11,6 +11,7 @@ html('#work',`<div class="split" style="grid-template-columns:repeat(auto-fit,mi
 </div><div class="panel stack"><h2>Matnni tanish</h2>
 <label>Model<select id="mode"><option value="line">Qo‘lyozma · TrOCR · bir satr</option><option value="uzb">Bosma · o‘zbek lotin</option><option value="uzb_cyrl">Bosma · o‘zbek kirill</option><option value="rus">Bosma · ruscha</option><option value="eng">Bosma · inglizcha</option></select></label>
 <small id="size"></small><button id="read">Matnga aylantirish →</button><progress id="modelLoad" aria-label="Model yuklanishi" hidden style="width:100%;accent-color:var(--accent)"></progress><button class="light sm" id="cancelLoad" hidden>Yuklashni to‘xtatish</button><div id="msg" class="note" role="status"></div>
+<p id="lineWarning" role="status" hidden class="note"></p>
 <label>Natija · tahrirlash mumkin<textarea id="result" rows="4" placeholder="Matn shu yerda ko‘rinadi"></textarea></label>
 <div class="row"><button id="download" class="light">TXT yuklash</button><button class="light" id="copy">Nusxalash</button></div></div></div>`)
 const paper=$('#paper'),ctx=paper.getContext('2d',{willReadFrequently:true}),msg=t=>$('#msg').textContent=t
@@ -18,6 +19,8 @@ let demo=true,pen=false,stream,model,revision=0
 let uploadRequest=0,uploadPending=false
 function cancelUpload(){uploadRequest++;uploadPending=false}
 const audit=createRecognitionAudit()
+const lineWarning=$('#lineWarning')
+function resetAudit(){audit.reset();lineWarning.textContent='';lineWarning.hidden=true}
 const strokes=[]
 const undo=$('#undo')
 function remember(){
@@ -30,7 +33,7 @@ undo.onclick=()=>{
  if(!last)return
  cancelUpload()
  if($('#qualityScore'))$('#qualityScore').textContent=''
-revision++;audit.reset();ctx.putImageData(last,0,0);undo.disabled=!strokes.length;$('#result').value='';msg('')
+revision++;resetAudit();ctx.putImageData(last,0,0);undo.disabled=!strokes.length;$('#result').value='';msg('')
 }
 paper.tabIndex=0
 paper.onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undo.click()}}
@@ -38,7 +41,7 @@ paper.onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.prev
 function blank(w=1080,h=224){
  cancelUpload()
  if($('#qualityScore'))$('#qualityScore').textContent=''
-revision++;audit.reset();strokes.length=0;undo.disabled=true;paper.width=w;paper.height=h;ctx.fillStyle='white';ctx.fillRect(0,0,w,h);ctx.lineWidth=6;ctx.strokeStyle='#18282b';ctx.lineCap='round';ctx.lineJoin='round';demo=false;$('#result').value='';msg('');notice('')
+revision++;resetAudit();strokes.length=0;undo.disabled=true;paper.width=w;paper.height=h;ctx.fillStyle='white';ctx.fillRect(0,0,w,h);ctx.lineWidth=6;ctx.strokeStyle='#18282b';ctx.lineCap='round';ctx.lineJoin='round';demo=false;$('#result').value='';msg('');notice('')
 }
 $('#clear').onclick=()=>blank()
 $('#demo').onclick=()=>{blank(1080,150);ctx.font='italic 55px monospace';ctx.fillStyle='#121212';ctx.fillText('Bugun havo juda yaxshi',32,92);demo=true}
@@ -51,7 +54,7 @@ paper.onpointerdown=e=>{if(pen||!e.isPrimary||e.button!==0)return
  if(demo)blank()
  cancelUpload()
  if($('#qualityScore'))$('#qualityScore').textContent=''
-revision++;audit.reset();remember();paper.focus({preventScroll:true});paper.setPointerCapture(e.pointerId);pen=true
+revision++;resetAudit();remember();paper.focus({preventScroll:true});paper.setPointerCapture(e.pointerId);pen=true
  $('#result').value='';msg('');ctx.lineWidth=+$('#width').value
  ctx.beginPath();ctx.moveTo(...coords(e));ctx.lineTo(...coords(e));ctx.stroke()}
 paper.onpointermove=e=>{if(pen){ctx.lineTo(...coords(e));ctx.stroke()}}
@@ -65,7 +68,7 @@ $('#file').onchange=action(async e=>{
  // Reset immediately so selecting the same file after a failed decode works.
  e.target.value=''
  const ticket=++uploadRequest
- uploadPending=true;revision++;audit.reset()
+ uploadPending=true;revision++;resetAudit()
  if($('#qualityScore'))$('#qualityScore').textContent=''
  $('#result').value='';msg('Rasm ochilmoqda…')
  let im,painting=false
@@ -89,7 +92,7 @@ function stop(){stream?.getTracks().forEach(t=>t.stop());stream=null;$('#camera'
 addEventListener('pagehide',stop);$('#stop').onclick=stop
 $('#camera').onclick=action(async()=>{const v=$('#cam');if(stream){draw(v,v.videoWidth,v.videoHeight);stop();return}
  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});v.srcObject=stream;await v.play();v.hidden=$('#stop').hidden=false;$('#camera').textContent='Surat olish'})
-$('#mode').onchange=()=>{revision++;audit.reset();if($('#qualityScore'))$('#qualityScore').textContent='';$('#result').value='';$('#size').textContent=$('#mode').value==='line'?'TrOCR · ilk yuklash 393 MB atrofida. Kompyuter tavsiya etiladi. Faqat bitta satrni yaqinroq oling.':'Tesseract · til va brauzerga qarab 5–8 MB.'}
+$('#mode').onchange=()=>{revision++;resetAudit();if($('#qualityScore'))$('#qualityScore').textContent='';$('#result').value='';$('#size').textContent=$('#mode').value==='line'?'TrOCR · ilk yuklash 393 MB atrofida. Kompyuter tavsiya etiladi. Faqat bitta satrni yaqinroq oling.':'Tesseract · til va brauzerga qarab 5–8 MB.'}
 $('#mode').onchange()
 // Page hosts may compress ONNX files. Progress uses decompressed bytes, not Content-Length.
 const meter=$('#modelLoad'),cancel=$('#cancelLoad')
@@ -200,11 +203,18 @@ $('#read').onclick=action(async()=>{
  const mode=$('#mode').value,version=revision
  const current=()=>version===revision&&mode===$('#mode').value
  const log=s=>{if(current())msg(s)}
- audit.reset()
+ resetAudit()
  $('#result').value='';msg('Model tayyorlanmoqda…')
  try{
-  let s=mode==='line'?await line(current,log):await ocr(paper,mode,log)
-  if(!current())return
+  const result=mode==='line'?await line(current,log):await ocr(paper,mode,log)
+  if(!current()||result===null)return
+  const s=mode==='line'?result.text:result
+  if(mode==='line'){
+   const warnings=[]
+   if(!result.complete)warnings.push('72 token chegarasiga yetildi. Satr to‘liq o‘qilmagan bo‘lishi mumkin; qisqaroq bo‘laklarda qayta sinang.')
+   if(result.repeatGuardChanged)warnings.push('Takrorlanishni cheklash qoidasida token o‘zgardi. Takroriy so‘zlarni asl rasm bilan tekshiring.')
+   lineWarning.textContent=warnings.join(' ');lineWarning.hidden=!warnings.length
+  }
   audit.record(s,version,mode);$('#result').value=s;msg(s?'Matnni asl rasm bilan solishtiring.':'Matn topilmadi. Yaqinroq rasm tanlang.')
  }catch(e){if(!current())return;if(e.name==='AbortError'){msg('Yuklash bekor qilindi. Qayta urinib ko‘rishingiz mumkin.');return}msg('Model ochilmadi. Bosma matn rejimini ham sinab ko‘ring.');throw e}
 })

@@ -13,7 +13,7 @@ after(()=>{console.warn=originalWarn})
 // and deferred ImageBitmap decoder. No OCR model inference or browser rendering.
 async function fixture(){
  const elements=new Map()
- for(const name of ['work','paper','msg','undo','result','clear','demo','width','file','camera','stop','cam','mode','size','read','modelLoad','cancelLoad','notice','gold','normalize','qualityScore','qualityRun','qualityClear','download','copy']){
+ for(const name of ['work','paper','msg','undo','result','clear','demo','width','file','camera','stop','cam','mode','size','read','modelLoad','cancelLoad','lineWarning','notice','gold','normalize','qualityScore','qualityRun','qualityClear','download','copy']){
   const el={id:name,tagName:'BUTTON',textContent:'',value:'',hidden:false,disabled:false,addEventListener(){},after(){},focus(){},setPointerCapture(){},click(){return this.onclick?.({currentTarget:this,preventDefault(){}})}}
   elements.set(name,el)
  }
@@ -22,19 +22,33 @@ async function fixture(){
  el('mode').value='uzb';el('width').value='6';el('normalize').checked=true
  const paper=el('paper');paper.width=1080;paper.height=224;paper.clientWidth=1080;paper.clientHeight=224
  paper.content=''
- const ctx={fillRect(){paper.content='blank'},fillText(t){paper.content=t},drawImage(im){if(im.name==='paint-fail')throw Error('paint rejected');paper.content=im.name},getImageData(){return {content:paper.content}},putImageData(last){paper.content=last.content},beginPath(){},moveTo(){},lineTo(){},stroke(){paper.content='ink'}}
+ const ctx={fillRect(){paper.content='blank'},fillText(t){paper.content=t},drawImage(im){if(im.name==='paint-fail')throw Error('paint rejected');paper.content=im.name},getImageData(){return {content:paper.content,data:new Uint8ClampedArray(paper.width*paper.height*4)}},putImageData(last){paper.content=last.content},beginPath(){},moveTo(){},lineTo(){},stroke(){paper.content='ink'}}
  paper.getContext=()=>ctx
  globalThis.document={
   querySelector:s=>el(s.slice(1)),
   getElementById:el,
-  createElement(name){return {id:'',innerHTML:'',querySelector:s=>s==='output'?el('qualityScore'):el(s.slice(1))}}
+  createElement(name){
+   if(name==='canvas')return {getContext:()=>({fillRect(){},drawImage(){},getImageData(){return {data:new Uint8ClampedArray(384*384*4)}}})}
+   return {id:'',innerHTML:'',querySelector:s=>s==='output'?el('qualityScore'):el(s.slice(1))}
+  }
  }
  globalThis.addEventListener=()=>{}
  // Recognition is mocked at the engine boundary; the real read handler is used.
  const decodes=new Map()
  globalThis.fakeOCR=async canvas=>'OCR:'+canvas.content
+ // Keep the real line preprocessing and decodeLine; inject a scripted ONNX engine only.
+ globalThis.fakeNext=(_seq,i)=>i===2?2:10+i
+ globalThis.fakeFallback=()=>99
+ globalThis.fakeStart=async()=>{
+  let index=0
+  class Tensor{constructor(_type,data){this.data=data}dispose(){}}
+  return {ort:{Tensor},enc:{run:async()=>({states:{dispose(){}}})},dec:{run:async({tokens})=>{
+   const data=new Float32Array(110).fill(-10);const i=index++;data[await globalThis.fakeNext(Array.from(tokens.data,Number).slice(1),i)]=10;data[globalThis.fakeFallback(i)]=5
+   return {logits:{data,dispose(){}}}
+  }},tok:{decode:seq=>seq.slice(1).join(' ')}}
+ }
  globalThis.createImageBitmap=file=>new Promise((resolve,reject)=>decodes.set(file.name,{resolve,reject}))
- const app=source['app.js'].replace("'./tools.js'",JSON.stringify(dataURL(source['tools.js'])))
+ const app=source['app.js'].replace('start(log).catch','globalThis.fakeStart(log).catch').replace("'./tools.js'",JSON.stringify(dataURL(source['tools.js'])))
   .replace("'./quality.mjs'",JSON.stringify(dataURL(source['quality.mjs'])))
   .replace("'./decode-line.mjs'",JSON.stringify(dataURL(source['decode-line.mjs'])))
   .replace("'./ocr.js'",JSON.stringify(dataURL("export async function ocr(canvas,lang,log){return globalThis.fakeOCR(canvas,lang,log)}")))
@@ -151,4 +165,52 @@ test('obsolete recognition progress cannot overwrite the new image status',async
  finish('old text');await old
  f.resolve('scan');await pending
  assert.equal(f.el('result').value,'')
+})
+
+test('handwriting read handler exposes cap and repeat status, retains raw OCR and clears on new mode',async()=>{
+ const f=await fixture()
+ f.el('mode').value='line';f.el('mode').onchange()
+ globalThis.fakeNext=(_seq,i)=>[10,11,12][i%3]
+ globalThis.fakeFallback=i=>i+30
+ await f.el('read').click()
+ assert.equal(f.el('result').value.split(' ').length,72)
+ assert.equal(f.el('lineWarning').hidden,false)
+ assert.match(f.el('lineWarning').textContent,/72 token/)
+ assert.match(f.el('lineWarning').textContent,/Takrorlanishni/)
+ f.el('gold').value=f.el('result').value
+ f.el('qualityRun').click();assert.match(f.el('qualityScore').textContent,/CER · 0.00%/)
+ f.el('mode').value='eng';f.el('mode').onchange()
+ assert.equal(f.el('lineWarning').hidden,true)
+ assert.equal(f.el('lineWarning').textContent,'')
+ await f.el('read').click()
+ assert.equal(f.el('result').value,'OCR:Bugun havo juda yaxshi')
+ assert.equal(f.el('lineWarning').hidden,true)
+})
+
+test('normal complete handwriting remains unflagged; stale handwriting inference cannot set warning',async()=>{
+ const f=await fixture()
+ f.el('mode').value='line';f.el('mode').onchange()
+ await f.el('read').click()
+ assert.equal(f.el('result').value,'10 11')
+ assert.equal(f.el('lineWarning').hidden,true)
+ let release,entered
+ const ready=new Promise(resolve=>{entered=resolve})
+ globalThis.fakeNext=()=>new Promise(resolve=>{release=resolve;entered()})
+ const pending=f.el('read').click()
+ await ready
+ f.el('clear').click()
+ release(10);await pending
+ assert.equal(f.el('lineWarning').hidden,true)
+ assert.equal(f.el('result').value,'')
+})
+
+test('a completed but guard-altered handwriting line shows only repeat caution',async()=>{
+ const f=await fixture()
+ f.el('mode').value='line';f.el('mode').onchange()
+ const sequence=[10,11,12,13,10,11,12,2]
+ globalThis.fakeNext=(_seq,i)=>sequence[i]
+ await f.el('read').click()
+ assert.equal(f.el('result').value,'10 11 12 13 10 11 99')
+ assert.match(f.el('lineWarning').textContent,/Takrorlanishni/)
+ assert.doesNotMatch(f.el('lineWarning').textContent,/72 token/)
 })

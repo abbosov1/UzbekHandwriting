@@ -74,7 +74,7 @@ function decoderFixture(staleAt,failAt){
 
 test('current TrOCR run retains greedy output and releases all per-run tensors',async()=>{
  const f=decoderFixture()
- assert.equal(await f.run(),'4 5')
+ assert.deepEqual(await f.run(),{text:'4 5',complete:true,repeatGuardChanged:false})
  assert.equal(f.calls(),3)
  assert.deepEqual(f.logs,['O‘qilmoqda · 4','O‘qilmoqda · 4 5'])
  assert.deepEqual(f.released,['float32','logits','int64','logits','int64','logits','int64','states'])
@@ -131,4 +131,67 @@ test('Tesseract cached worker routes progress only to the current recognition',a
   if(previousLocation===undefined)delete globalThis.location
   else globalThis.location=previousLocation
  }
+})
+
+// Scripted logits test decoding behavior, not handwritten recognition accuracy.
+function scriptedDecoder(next, fallback=()=>99){
+ let calls=0
+ const released=[]
+ class Tensor{
+  constructor(type,data){this.type=type;this.data=data}
+  dispose(){released.push(this.type)}
+ }
+ const model={
+  ort:{Tensor},
+  enc:{run:async()=>({states:{dispose(){released.push('states')}}})},
+  dec:{run:async({tokens})=>{
+   const prefix=Array.from(tokens.data,Number).slice(1),i=calls++
+   const data=new Float32Array(110).fill(-10)
+   data[next(prefix,i)]=10
+   data[fallback(i)]=5
+   return {logits:{data,dispose(){released.push('logits')}}}
+  }},
+  tok:{decode:seq=>seq.slice(1).join(' ')}
+ }
+ return {run:()=>decodeLine(model,new Float32Array(3*384*384),()=>true,()=>{},async()=>{}),calls:()=>calls,released}
+}
+
+test('finite repeated trigram: preserve previous guarded output but identify intervention',async()=>{
+ const sequence=[10,11,12,13,10,11,12,2]
+ const f=scriptedDecoder((_prefix,i)=>sequence[i])
+ assert.deepEqual(await f.run(),{text:'10 11 12 13 10 11 99',complete:true,repeatGuardChanged:true})
+ assert.equal(f.calls(),8)
+})
+
+test('unmasked EOS on the final legal step is complete; a no-EOS cap is not',async()=>{
+ const complete=scriptedDecoder((_prefix,i)=>i===71?2:i+10)
+ const truncated=scriptedDecoder((_prefix,i)=>i+10)
+ assert.deepEqual(await complete.run(),{text:Array.from({length:71},(_,i)=>i+10).join(' '),complete:true,repeatGuardChanged:false})
+ assert.deepEqual(await truncated.run(),{text:Array.from({length:72},(_,i)=>i+10).join(' '),complete:false,repeatGuardChanged:false})
+ assert.equal(complete.calls(),72)
+ assert.equal(truncated.calls(),72)
+ assert.equal(truncated.released.filter(type=>type==='int64').length,72)
+ assert.equal(truncated.released.filter(type=>type==='logits').length,72)
+ assert.equal(truncated.released.at(-1),'states')
+})
+
+test('model looping gets bounded and flagged instead of a silent final result',async()=>{
+ const f=scriptedDecoder((_prefix,i)=>[10,11,12][i%3],i=>i+30)
+ const result=await f.run()
+ assert.equal(result.complete,false)
+ assert.equal(result.repeatGuardChanged,true)
+ assert.equal(result.text.split(' ').length,72)
+ assert.equal(f.calls(),72)
+})
+
+test('a previously seen pair with different next token is not falsely flagged',async()=>{
+ const sequence=[10,11,12,13,10,11,14,2]
+ const f=scriptedDecoder((_prefix,i)=>sequence[i])
+ assert.deepEqual(await f.run(),{text:'10 11 12 13 10 11 14',complete:true,repeatGuardChanged:false})
+})
+
+test('early EOS with empty output is complete without a repeat warning',async()=>{
+ const f=scriptedDecoder(()=>2)
+ assert.deepEqual(await f.run(),{text:'',complete:true,repeatGuardChanged:false})
+ assert.equal(f.calls(),1)
 })
