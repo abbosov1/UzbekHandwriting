@@ -112,3 +112,19 @@ Sun’iy logitlar va ilovaning haqiqiy hodisa ishlovchilari (soxta DOM/ONNX bila
 Chizish davomida (qalam/barmoq bosilib turganda) OCR boshlanmaydi. Avval chizishni tugatish kerak; shundan keyin tanish, tahrirlanadigan matn va asl OCR asosidagi CER odatdagidek ishlaydi. Chizishni faqat boshlangan ko‘rsatkich boshqaradi: boshqa barmoq tasvirni o‘zgartirmaydi yoki birinchi barmoqning chizishini to‘xtatmaydi. Tozalash, ortga qaytish va yangi rasm tanlash oldingi faol chizishni ham bekor qiladi.
 
 Mustaqil Chromium sinovi haqiqiy canvas, sichqoncha, klaviatura va bir nechta touch hodisasidan foydalanadi; OCR chaqiruvi nazorat qilinadigan sun’iy javob bilan almashtirilgan. Eski versiyada chizish davomida OCR chaqirilgach rasm piksellari o‘zgarsa ham eski matn va CER qabul qilingan. Yangi versiya chizish tugamaguncha OCR boshlamaydi, o‘zgargan rasm uchun avvalgi OCR natijasi/CER qayta tiklanmaydi. Bu haqiqiy OCR aniqligi sinovi emas; model, preprocessing, CER formulasi yoki dataset o‘zgarmagan.
+
+### Tashqi (frozen model) qo‘lyozma sinovi
+
+Eski buyruq va `evaluateWriterSplit(rows, normalize=false)` API o‘zgarishsiz: train va test qatorlari talab qilinadi; CLI NFC va chet bo‘shliqlarini hisobga oluvchi mavjud qat’iy CER rejimidan foydalanadi. Har qanday rejimda `id` va `writer_id` katta-kichik harfga sezgir, 1–128 belgili taxallus: birinchi belgi ASCII harf yoki raqam, qolganlari ASCII harf, raqam, nuqta, pastki chiziq yoki tire. Identifikatorlar tuzatilmaydi: bo‘shliq, yashirin belgilar va takrorlar rad etiladi. Haqiqiy yozuvchi identifikatori bir xil saqlanishi kerak.
+
+Upstream modelning o‘quv manifesti bo‘lmasa soxta train qatori kiritmang. Tashqi test uchun alohida buyruq:
+
+```sh
+node evaluate_handwriting.mjs --external private-manifest.json
+```
+
+JSON obyekt: `mode: "external"`, `source_record` (yig‘ish manbasi yoki xususiy rozilik/litsenziya yozuviga havola), `model_revision` (aniq 40 yoki 64 belgili kichik harfli hex commit yoki artefakt hash), `collection_independence_attested` (mahalliy model ishlab chiqishdan alohida yig‘ilgan bo‘lsa true, noma’lum bo‘lsa false) va `rows` massivi. Har qator eski test maydonlarini, `split: "test"`, `prediction_unedited: true` va `script: "latin"|"cyrillic"|"mixed"|"other"` talab qiladi. Bo‘sh OCR javobi xato sifatida saqlanadi, tushirib qoldirilmaydi.
+
+Faqat umumiy va yozuv bo‘yicha guruhlangan hisoblar chiqadi: bir xil tahrirlanmagan bashoratning `strict` va `browser_normalized` CER (mikro, yozuvchi medianasi, satr/yozuvchi soni). Manba yozuvi, taxalluslar va matnlar chop etilmaydi. Tutuq/apostrof shakli normalizatsiyada tenglashishi mumkin, yo‘qolishi esa xato. Manba, yozuv turi, huquqlar, reference va tahrirlanmagan bashorat manifest egasining attestatsiyasi; dastur ularni mustaqil tekshirmaydi. Upstream trening bilan kesishish doimo noma’lum, tashqi test avtomatik ravishda mustaqil benchmark degani emas. JSON shaxsiy saqlansin.
+
+Kichik pilot (namunalar mavjud bo‘lsagina): 4–6 rozilik bergan katta yoshli yozuvchi, har biri tabiiy ishlatadigan lotin/kirill yozuvida 4 original satr; ikkala yozuvni ishlatganda jami 32–48 satr. Har satrga yagona crop, shaxsiy ism/imzo yo‘q, model versiyasi va promptlar oldindan belgilansin, haqiqiy yozilgan matn tekshirilsin; tasvir dublikatlari alohida tekshirilsin. Bir yozuvni ishlatganlar alohida guruh, taqqoslash juft deb ko‘rsatilmaydi. Bu rejimning sintetik testlari haqiqiy OCR aniqligi yoki yangi dataset natijasi emas.
