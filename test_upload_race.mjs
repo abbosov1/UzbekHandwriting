@@ -76,7 +76,7 @@ test('clear and fresh drawing cancel pending uploads',async()=>{
  assert.equal(f.paper.content,'blank')
  const second=f.choose('older')
  f.paper.onpointerdown({isPrimary:true,button:0,pointerId:1,offsetX:10,offsetY:10})
- f.paper.onpointerup()
+ f.paper.onpointerup({pointerId:1})
  f.resolve('older');await second
  assert.equal(f.paper.content,'ink')
 })

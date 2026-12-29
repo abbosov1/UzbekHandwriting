@@ -104,6 +104,7 @@ def run(browser, app, baseline):
     def touch(kind,pts):
         cdp.send("Input.dispatchTouchEvent",{"type":kind,"touchPoints":[{"x":a,"y":b,"id":i} for i,a,b in pts]})
         page.evaluate("()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
+    page.evaluate("()=>{window.pointerIds=[];document.querySelector('#paper').addEventListener('pointerdown',e=>window.pointerIds.push({id:e.pointerId,primary:e.isPrimary}))}")
     touch("touchStart",[(1,x,y)])
     touch("touchMove",[(1,x+30,y+10)])
     one=hash_canvas()
@@ -112,15 +113,20 @@ def run(browser, app, baseline):
     two=hash_canvas()
     if baseline:assert one!=two,(one,two)
     else:assert one==two,(one,two)
-    touch("touchMove",[(1,x+30,y+10)])
+    ids=page.evaluate("window.pointerIds")
+    assert len(ids)==2 and ids[0]["primary"] and not ids[1]["primary"],ids
+    # CDP touchEnd ends all contacts on this Chromium. Script only the
+    # secondary pointerup using its actual observed ID; next primary move
+    # and full native touchEnd still use the real CDP path.
+    page.evaluate("(id)=>document.querySelector('#paper').dispatchEvent(new PointerEvent('pointerup',{pointerId:id,pointerType:'touch',isPrimary:false,bubbles:true}))",ids[1]["id"])
     before=hash_canvas()
-    touch("touchMove",[(1,x+90,y+20)])
+    touch("touchMove",[(1,x+90,y+20),(2,x+120,y+35)])
     after=hash_canvas()
     if baseline:assert before==after,(before,after)
     else:assert before!=after,(before,after)
     touch("touchEnd",[])
     press_read();finish();assert page.evaluate("window.snapshot")==snap()
-    print("MULTIPOINTER",baseline,one,two,before,after,flush=True)
+    print("MULTIPOINTER_NATIVE_MOVE_AND_SCRIPTED_SECONDARY_UP",baseline,ids,one,two,before,after,flush=True)
     # A cancellation ends the active stroke and recognition can start normally.
     x,y=fresh();touch("touchStart",[(1,x,y)]);touch("touchMove",[(1,x+25,y+10)]);touch("touchCancel",[])
     press_read();finish();assert page.evaluate("window.snapshot")==snap()
@@ -138,7 +144,7 @@ def run(browser, app, baseline):
         else:
             loc("#"+op).focus();page.keyboard.press("Enter")
         prev=hash_canvas()
-        page.mouse.move(x+100,y+30);page.mouse.up()
+        page.mouse.move(x+80,y+25);page.mouse.move(x+100,y+30);page.mouse.up()
         now=hash_canvas()
         if not baseline:assert prev==now,(op,prev,now)
         print("REPLACEMENT",baseline,op,prev,now,flush=True)

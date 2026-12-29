@@ -1,8 +1,6 @@
 name: Native OCR stroke provenance
 on:
   push:
-    branches:
-      - 'dot/handwriting-stroke-provenance-20261229'
     paths:
       - 'test_stroke_browser.py'
       - 'webapp/app.js'
@@ -25,7 +23,11 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - run: node --test test_quality.mjs test_upload_race.mjs
       - run: python -m pip install playwright==1.62.0
       - run: python -m playwright install --with-deps chromium
       - run: git fetch --no-tags --depth=1 origin c1b3816b8513fd5be87cf8194f2e92f893d9cd68
-      - run: python test_stroke_browser.py --baseline-only
+      - run: python test_stroke_browser.py
