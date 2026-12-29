@@ -195,3 +195,69 @@ test('early EOS with empty output is complete without a repeat warning',async()=
  assert.deepEqual(await f.run(),{text:'',complete:true,repeatGuardChanged:false})
  assert.equal(f.calls(),1)
 })
+
+import {evaluateExternal} from './evaluate_handwriting.mjs'
+import {mkdtempSync,writeFileSync,rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {fileURLToPath} from 'node:url'
+import {spawnSync} from 'node:child_process'
+
+const extRow={id:'B',writer_id:'w1',split:'test',kind:'handwritten',reference_verified:true,
+ license_or_consent:'invented fixture',reference:'o‘t',prediction:"o't",prediction_unedited:true,script:'latin'}
+const external=rows=>({mode:'external',source_record:'fictional collection record',
+ model_revision:'a'.repeat(40),collection_independence_attested:true,rows})
+
+test('manifest fails closed for whitespace, control characters and duplicate pseudonyms',()=>{
+ const train={id:'A',writer_id:'w1',split:'train'}
+ assert.throws(()=>evaluateWriterSplit([train,{...extRow,writer_id:'w1 '}]),/noncanonical/)
+ assert.throws(()=>evaluateWriterSplit([{...train,writer_id:'w2'},extRow,{...extRow,id:'B '}]),/noncanonical/)
+ for(const writer_id of [' w1','w1\n','w1\u200B','w1 w2',''])assert.throws(()=>evaluateWriterSplit([train,{...extRow,writer_id}]),/noncanonical/)
+ assert.throws(()=>evaluateWriterSplit([train,extRow]),/overlap/)
+})
+
+test('external-only mode scores identical raw inputs in both named protocols',()=>{
+ const blank={...extRow,id:'C',writer_id:'w2',script:'cyrillic',reference:'абв',prediction:''}
+ const rows=[extRow,blank], before=JSON.stringify(rows)
+ const result=evaluateExternal(external(rows))
+ assert.equal(JSON.stringify(rows),before)
+ assert.equal(result.strict.micro_cer,4/6)
+ assert.equal(result.strict.median_writer_cer,4/6)
+ assert.equal(result.browser_normalized.micro_cer,3/6)
+ assert.equal(result.browser_normalized.median_writer_cer,0.5)
+ assert.equal(result.per_script.latin.strict.micro_cer,1/3)
+ assert.equal(result.per_script.latin.browser_normalized.micro_cer,0)
+ assert.equal(result.per_script.cyrillic.strict.micro_cer,1)
+ assert.equal(result.per_script.cyrillic.browser_normalized.micro_cer,1)
+ assert.equal(result.strict.test_writers,2)
+ assert.equal(result.upstream_training_overlap,'unknown')
+ assert.equal(result.collection_independence,'caller-attested separate from local model development')
+ assert.equal(evaluateExternal({...external([extRow]),collection_independence_attested:false}).collection_independence,'not established')
+ assert.equal(evaluateExternal(external([{...extRow,prediction:'ot'}])).browser_normalized.edits,1)
+ assert.throws(()=>evaluateWriterSplit([extRow]),/Declared train and test/)
+})
+
+test('external mode rejects fabricated split, malformed provenance and non-genuine rows',()=>{
+ for(const patch of [{mode:'split'},{source_record:' '},{model_revision:'main'},{model_revision:'a'.repeat(40)+'\n'},{collection_independence_attested:undefined}])
+  assert.throws(()=>evaluateExternal({...external([extRow]),...patch}),/External manifest requires/)
+ for(const patch of [{split:'train'},{kind:'synthetic'},{reference_verified:false},{prediction_unedited:false},{license_or_consent:''},{script:'unknown'},{prediction:null}])
+  assert.throws(()=>evaluateExternal(external([{...extRow,...patch}])))
+ assert.throws(()=>evaluateExternal(external([extRow,{...extRow,id:'B '}])))
+})
+
+test('actual CLI explicit external switch preserves strict legacy behavior and aggregate privacy',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'uzbek-cer-fixture-'))
+ try{
+  const path=join(dir,'manifest.json'),cli=fileURLToPath(new URL('./evaluate_handwriting.mjs',import.meta.url))
+  const run=(...args)=>spawnSync(process.execPath,[cli,...args],{encoding:'utf8'})
+  writeFileSync(path,JSON.stringify([{id:'A',writer_id:'w2',split:'train'},extRow]))
+  const legacy=run(path);assert.equal(legacy.status,0,legacy.stderr)
+  assert.equal(JSON.parse(legacy.stdout).micro_cer,1/3)
+  writeFileSync(path,JSON.stringify(external([extRow])))
+  assert.notEqual(run(path).status,0)
+  const report=run('--external',path);assert.equal(report.status,0,report.stderr)
+  assert.equal(JSON.parse(report.stdout).browser_normalized.edits,0)
+  for(const secret of ['fictional collection record','invented fixture','w1','o‘t',"o't"])
+   assert.equal(report.stdout.includes(secret),false)
+ }finally{rmSync(dir,{recursive:true,force:true})}
+})
