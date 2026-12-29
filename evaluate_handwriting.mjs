@@ -3,7 +3,7 @@ import {pathToFileURL} from 'node:url'
 import {measure} from './webapp/quality.mjs'
 
 // Identifiers are case-sensitive pseudonyms: reject rather than rewrite.
-const canonicalId=s=>typeof s==='string'&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(s)
+const canonicalId=s=>typeof s==='string'&&s===s.trim()&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(s)
 const scripts=['latin','cyrillic','mixed','other']
 function validate(rows,external=false){
   if(!Array.isArray(rows)||!rows.length)throw Error('Manifest must contain rows.')
@@ -60,7 +60,7 @@ function paired(rows){
 export function evaluateExternal(manifest){
   if(!manifest||Array.isArray(manifest)||manifest.mode!=='external'||
      typeof manifest.source_record!=='string'||!manifest.source_record.trim()||
-     typeof manifest.model_revision!=='string'||!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(manifest.model_revision)||
+     typeof manifest.model_revision!=='string'||manifest.model_revision!==manifest.model_revision.trim()||!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(manifest.model_revision)||
      typeof manifest.collection_independence_attested!=='boolean')
     throw Error('External manifest requires mode, source record, pinned model revision and collection-independence attestation.')
   const rows=validate(manifest.rows,true)
