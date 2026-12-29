@@ -15,7 +15,11 @@ html('#work',`<div class="split" style="grid-template-columns:repeat(auto-fit,mi
 <label>Natija · tahrirlash mumkin<textarea id="result" rows="4" placeholder="Matn shu yerda ko‘rinadi"></textarea></label>
 <div class="row"><button id="download" class="light">TXT yuklash</button><button class="light" id="copy">Nusxalash</button></div></div></div>`)
 const paper=$('#paper'),ctx=paper.getContext('2d',{willReadFrequently:true}),msg=t=>$('#msg').textContent=t
-let demo=true,pen=false,stream,model,revision=0
+let demo=true,activePointer=null,stream,model,revision=0
+function finishStroke(){
+ const id=activePointer;activePointer=null
+ if(id!==null&&paper.hasPointerCapture?.(id))paper.releasePointerCapture(id)
+}
 let uploadRequest=0,uploadPending=false
 function cancelUpload(){uploadRequest++;uploadPending=false}
 const audit=createRecognitionAudit()
@@ -31,7 +35,7 @@ function remember(){
 undo.onclick=()=>{
  const last=strokes.pop()
  if(!last)return
- cancelUpload()
+ finishStroke();cancelUpload()
  if($('#qualityScore'))$('#qualityScore').textContent=''
 revision++;resetAudit();ctx.putImageData(last,0,0);undo.disabled=!strokes.length;$('#result').value='';msg('')
 }
@@ -39,7 +43,7 @@ paper.tabIndex=0
 paper.onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undo.click()}}
 
 function blank(w=1080,h=224){
- cancelUpload()
+ finishStroke();cancelUpload()
  if($('#qualityScore'))$('#qualityScore').textContent=''
 revision++;resetAudit();strokes.length=0;undo.disabled=true;paper.width=w;paper.height=h;ctx.fillStyle='white';ctx.fillRect(0,0,w,h);ctx.lineWidth=6;ctx.strokeStyle='#18282b';ctx.lineCap='round';ctx.lineJoin='round';demo=false;$('#result').value='';msg('');notice('')
 }
@@ -50,15 +54,15 @@ function coords(e){
  const scale=Math.min(paper.clientWidth/paper.width,paper.clientHeight/paper.height)
  return [(e.offsetX-(paper.clientWidth-scale*paper.width)/2)/scale,(e.offsetY-(paper.clientHeight-scale*paper.height)/2)/scale]
 }
-paper.onpointerdown=e=>{if(pen||!e.isPrimary||e.button!==0)return
+paper.onpointerdown=e=>{if(activePointer!==null||!e.isPrimary||e.button!==0)return
  if(demo)blank()
  cancelUpload()
  if($('#qualityScore'))$('#qualityScore').textContent=''
-revision++;resetAudit();remember();paper.focus({preventScroll:true});paper.setPointerCapture(e.pointerId);pen=true
+revision++;resetAudit();remember();paper.focus({preventScroll:true});paper.setPointerCapture(e.pointerId);activePointer=e.pointerId
  $('#result').value='';msg('');ctx.lineWidth=+$('#width').value
  ctx.beginPath();ctx.moveTo(...coords(e));ctx.lineTo(...coords(e));ctx.stroke()}
-paper.onpointermove=e=>{if(pen){ctx.lineTo(...coords(e));ctx.stroke()}}
-paper.onlostpointercapture=paper.onpointercancel=paper.onpointerup=()=>pen=false
+paper.onpointermove=e=>{if(e.pointerId===activePointer){ctx.lineTo(...coords(e));ctx.stroke()}}
+paper.onlostpointercapture=paper.onpointercancel=paper.onpointerup=e=>{if(e.pointerId===activePointer)finishStroke()}
 function draw(im,w,h){
  const s=Math.min(1,1900/Math.max(w,h))
  blank(Math.max(1,Math.round(w*s)),Math.max(1,Math.round(h*s)));ctx.drawImage(im,0,0,paper.width,paper.height)
@@ -67,6 +71,7 @@ $('#file').onchange=action(async e=>{
  const f=e.target.files[0];if(!f)return
  // Reset immediately so selecting the same file after a failed decode works.
  e.target.value=''
+ finishStroke()
  const ticket=++uploadRequest
  uploadPending=true;revision++;resetAudit()
  if($('#qualityScore'))$('#qualityScore').textContent=''
@@ -199,6 +204,7 @@ async function line(current,log){
 }
 $('#read').onclick=action(async()=>{
  if(uploadPending)return msg('Rasm ochilmoqda. Kuting…')
+ if(activePointer!==null)return msg('Avval chizishni tugating, keyin matnni taniting.')
  if($('#qualityScore'))$('#qualityScore').textContent=''
  const mode=$('#mode').value,version=revision
  const current=()=>version===revision&&mode===$('#mode').value

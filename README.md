@@ -106,3 +106,9 @@ node --test test_quality.mjs test_upload_race.mjs
 ```
 
 Sun’iy logitlar va ilovaning haqiqiy hodisa ishlovchilari (soxta DOM/ONNX bilan) tekshirildi: yakuniy qonuniy qadamdagi EOS, tugash tokenisiz chegara, takroriy token, bir xil ikki tokenli prefiksdan keyingi boshqa token, bo‘sh natija, eski ishlovning bekor qilinishi va bosma OCR nazoratlari. Bu qo‘lyozma aniqligi sinovi emas; haqiqiy qo‘lyozmada CER/WER o‘zgarishi haqida yangi da’vo yo‘q.
+
+### 2026-yil 29-dekabr: chizish va OCR natijasining rasmga mosligi
+
+Chizish davomida (qalam/barmoq bosilib turganda) OCR boshlanmaydi. Avval chizishni tugatish kerak; shundan keyin tanish, tahrirlanadigan matn va asl OCR asosidagi CER odatdagidek ishlaydi. Chizishni faqat boshlangan ko‘rsatkich boshqaradi: boshqa barmoq tasvirni o‘zgartirmaydi yoki birinchi barmoqning chizishini to‘xtatmaydi. Tozalash, ortga qaytish va yangi rasm tanlash oldingi faol chizishni ham bekor qiladi.
+
+Mustaqil Chromium sinovi haqiqiy canvas, sichqoncha, klaviatura va bir nechta touch hodisasidan foydalanadi; OCR chaqiruvi nazorat qilinadigan sun’iy javob bilan almashtirilgan. Eski versiyada chizish davomida OCR chaqirilgach rasm piksellari o‘zgarsa ham eski matn va CER qabul qilingan. Yangi versiya chizish tugamaguncha OCR boshlamaydi, o‘zgargan rasm uchun avvalgi OCR natijasi/CER qayta tiklanmaydi. Bu haqiqiy OCR aniqligi sinovi emas; model, preprocessing, CER formulasi yoki dataset o‘zgarmagan.
