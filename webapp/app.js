@@ -111,6 +111,7 @@ function qualityPanel(){
  <p>To‘g‘ri matnni kiriting. CER asl, tahrirlanmagan OCR natijasidan hisoblanadi. Tahrirlar bahoni o‘zgartirmaydi. Kichik qiymat yaxshiroq.</p>
  <label>To‘g‘ri matn<textarea id="gold" maxlength="2200" rows="3"></textarea></label>
  <label><input type="checkbox" id="normalize" checked> Katta-kichik harf, tinish belgilari va ortiqcha bo‘shliqlarni tenglashtirish</label>
+ <p>Normalizatsiya minus, foiz va vaqt ajratgichi kabi belgilarni ham hisobdan chiqarishi mumkin. Belgilar muhim bo‘lsa, katakni olib tashlang va qayta hisoblang (qat’iy CER).</p>
  <div class="hintRow"><button type="button" class="compact" id="qualityRun">Xatoni hisoblash</button><button type="button" class="compact" id="qualityClear">Tozalash</button></div>
  <output id="qualityScore" aria-live="polite"></output>`
  editor.after(group)
@@ -121,7 +122,7 @@ function qualityPanel(){
  group.querySelector('#qualityRun').onclick=()=>{
   try {
    const {total,edits,substitutions,deletions,insertions}=audit.score(gold.value,revision,$('#mode').value,norm.checked)
-   out.textContent=`CER · ${(edits*100/total).toFixed(2)}% · ${edits} ta tahrir / ${total} ta belgi. Almashtirilgan ${substitutions}, tushib qolgan ${deletions}, ortiqcha ${insertions}. Faqat ushbu namuna uchun.`
+   out.textContent=`${norm.checked?'Normalizatsiyalangan':'Qat’iy'} CER · ${(edits*100/total).toFixed(2)}% · ${edits} ta tahrir / ${total} ta belgi. Almashtirilgan ${substitutions}, tushib qolgan ${deletions}, ortiqcha ${insertions}. Faqat ushbu namuna uchun.${norm.checked?' 0% ham minus, foiz yoki vaqt ajratgichi saqlanganini kafolatlamaydi. Qat’iy CER uchun katakni olib tashlab qayta hisoblang.':''}`
   } catch (err) { out.textContent=err.message }
  }
 }

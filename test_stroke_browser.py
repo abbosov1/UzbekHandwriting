@@ -11,7 +11,7 @@ ORIGIN="http://fixture.local/"
 FILES=("index.html","app.js","tools.js","quality.mjs","decode-line.mjs","assist.js","common.css","finish.css")
 STUB="""export async function ocr(canvas,lang,log){
  window.snapshot=canvas.toDataURL();window.calls=(window.calls||0)+1;
- const value='OCR snapshot '+window.calls;
+ const value=window.fixtureOCR ?? ('OCR snapshot '+window.calls);
  return new Promise(resolve=>window.finish=()=>resolve(value));
 }"""
 
@@ -94,6 +94,30 @@ def run(browser, app, baseline):
     assert page.evaluate("window.snapshot")==snap() and data()=="OCR snapshot 1"
     loc("#result").fill("edited")
     assert "CER · 0.00%" in audit()
+    if not baseline:
+        # Native DOM controls and real audit handler, scripted OCR text only.
+        fresh()
+        page.evaluate("window.fixtureOCR='4,5'")
+        press_read();finish()
+        assert data()=="4,5"
+        loc("#result").fill("−4,5%")
+        normalized=audit("−4,5%")
+        assert "Normalizatsiyalangan CER · 0.00%" in normalized
+        assert "minus, foiz yoki vaqt ajratgichi" in normalized
+        loc("#normalize").uncheck()
+        assert loc("#qualityScore").text_content()==""
+        loc("#qualityRun").click()
+        strict=loc("#qualityScore").text_content()
+        assert "Qat’iy CER · 40.00% · 2 ta tahrir / 5 ta belgi" in strict
+        assert "kafolatlamaydi" not in strict
+        loc("#qualityClear").click()
+        assert loc("#qualityScore").text_content()==""
+        loc("#qualityRun").click()
+        assert "To‘g‘ri matn kerak" in loc("#qualityScore").text_content()
+        loc("#mode").select_option("rus")
+        assert loc("#qualityScore").text_content()==""
+        assert "Avval" in audit("−4,5%")
+        print("CER_MODE_NATIVE",normalized,strict,flush=True)
     # A new genuine stroke must invalidate old in-flight OCR after release.
     x,y=fresh();press_read();page.wait_for_function("!!window.finish")
     page.mouse.move(x,y);page.mouse.down();page.mouse.move(x+80,y+15);page.mouse.up()
