@@ -214,3 +214,40 @@ test('a completed but guard-altered handwriting line shows only repeat caution',
  assert.match(f.el('lineWarning').textContent,/Takrorlanishni/)
  assert.doesNotMatch(f.el('lineWarning').textContent,/72 token/)
 })
+
+test('CER mode and notation caveat reflect raw OCR, preserve counts and invalidate on change',async()=>{
+ const f=await fixture()
+ const pairs=[
+  ['−4,5%','4,5',0,2,3,5],['14:05','14 05',0,1,5,5],['2%','2',0,1,1,2],
+  ['o‘t',"o't",0,1,3,3],['o‘t','ot',1,1,3,3],['Қўлёзма','Кулёзма',2,2,7,7],
+  ['abc','',3,3,3,3]
+ ]
+ for(const [ref,pred,n,s,nt,st] of pairs){
+  globalThis.fakeOCR=async()=>pred
+  await f.el('read').click()
+  f.el('result').value=ref // editing cannot improve the raw OCR score
+  f.el('gold').value=ref
+  f.el('normalize').checked=true
+  f.el('qualityRun').click()
+  const normalized=f.el('qualityScore').textContent
+  assert.ok(normalized.startsWith('Normalizatsiyalangan CER ·'))
+  assert.ok(normalized.includes(n+' ta tahrir / '+nt+' ta belgi'))
+  assert.match(normalized,/minus, foiz yoki vaqt ajratgichi/)
+  f.el('normalize').checked=false
+  f.el('qualityRun').click()
+  const strict=f.el('qualityScore').textContent
+  assert.ok(strict.startsWith('Qat’iy CER ·'))
+  assert.ok(strict.includes(s+' ta tahrir / '+st+' ta belgi'))
+  assert.doesNotMatch(strict,/kafolatlamaydi/)
+ }
+ f.el('qualityClear').click()
+ assert.equal(f.el('qualityScore').textContent,'')
+ f.el('qualityRun').click();assert.match(f.el('qualityScore').textContent,/To‘g‘ri matn kerak/)
+ f.el('gold').value='abc';f.el('qualityRun').click()
+ f.el('mode').value='rus';f.el('mode').onchange()
+ assert.equal(f.el('qualityScore').textContent,'')
+ f.el('qualityRun').click();assert.match(f.el('qualityScore').textContent,/Avval/)
+ globalThis.fakeOCR=async()=>{throw Error('fixture OCR failure')}
+ await f.el('read').click()
+ f.el('qualityRun').click();assert.match(f.el('qualityScore').textContent,/Avval/)
+})
