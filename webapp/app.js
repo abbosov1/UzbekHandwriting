@@ -16,8 +16,23 @@ html('#work',`<div class="split" style="grid-template-columns:repeat(auto-fit,mi
 <div class="row"><button id="download" class="light">TXT yuklash</button><button class="light" id="copy">Nusxalash</button></div></div></div>`)
 const paper=$('#paper'),ctx=paper.getContext('2d',{willReadFrequently:true}),msg=t=>$('#msg').textContent=t
 let demo=true,activePointer=null,stream,model,revision=0
+// Image content can change independently of OCR revision (model changes or pending file decode).
+let referenceNeedsReview=false
+const referenceReviewMessage='Rasm o‘zgardi. To‘g‘ri matnni yangi rasmga moslab tahrirlang yoki shu matnni tasdiqlang.'
+function showReferenceReview(){
+ const review=$('#referenceReview'),reuse=$('#referenceReuse')
+ if(review)review.hidden=!referenceNeedsReview
+ if(reuse)reuse.hidden=!referenceNeedsReview
+}
+function invalidateImageReference(){
+ if($('#qualityScore'))$('#qualityScore').textContent=''
+ referenceNeedsReview=Boolean($('#gold')?.value.trim())
+ showReferenceReview()
+}
 function finishStroke(){
  const id=activePointer;activePointer=null
+ // Even reference edits made during a stroke precede its final image.
+ if(id!==null)invalidateImageReference()
  if(id!==null&&paper.hasPointerCapture?.(id))paper.releasePointerCapture(id)
 }
 let uploadRequest=0,uploadPending=false
@@ -36,7 +51,7 @@ undo.onclick=()=>{
  const last=strokes.pop()
  if(!last)return
  finishStroke();cancelUpload()
- if($('#qualityScore'))$('#qualityScore').textContent=''
+ invalidateImageReference()
 revision++;resetAudit();ctx.putImageData(last,0,0);undo.disabled=!strokes.length;$('#result').value='';msg('')
 }
 paper.tabIndex=0
@@ -44,7 +59,7 @@ paper.onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.prev
 
 function blank(w=1080,h=224){
  finishStroke();cancelUpload()
- if($('#qualityScore'))$('#qualityScore').textContent=''
+ invalidateImageReference()
 revision++;resetAudit();strokes.length=0;undo.disabled=true;paper.width=w;paper.height=h;ctx.fillStyle='white';ctx.fillRect(0,0,w,h);ctx.lineWidth=6;ctx.strokeStyle='#18282b';ctx.lineCap='round';ctx.lineJoin='round';demo=false;$('#result').value='';msg('');notice('')
 }
 $('#clear').onclick=()=>blank()
@@ -57,7 +72,7 @@ function coords(e){
 paper.onpointerdown=e=>{if(activePointer!==null||!e.isPrimary||e.button!==0)return
  if(demo)blank()
  cancelUpload()
- if($('#qualityScore'))$('#qualityScore').textContent=''
+ invalidateImageReference()
 revision++;resetAudit();remember();paper.focus({preventScroll:true});paper.setPointerCapture(e.pointerId);activePointer=e.pointerId
  $('#result').value='';msg('');ctx.lineWidth=+$('#width').value
  ctx.beginPath();ctx.moveTo(...coords(e));ctx.lineTo(...coords(e));ctx.stroke()}
@@ -110,6 +125,8 @@ function qualityPanel(){
  group.innerHTML=`<summary>Aniqlikni tekshirish · CER</summary>
  <p>To‘g‘ri matnni kiriting. CER asl, tahrirlanmagan OCR natijasidan hisoblanadi. Tahrirlar bahoni o‘zgartirmaydi. Kichik qiymat yaxshiroq.</p>
  <label>To‘g‘ri matn<textarea id="gold" maxlength="2200" rows="3"></textarea></label>
+ <p id="referenceReview" class="note" role="status" hidden>${referenceReviewMessage}</p>
+ <button type="button" class="compact light" id="referenceReuse" hidden>Shu matn yangi rasmga mos</button>
  <label><input type="checkbox" id="normalize" checked> Katta-kichik harf, tinish belgilari va ortiqcha bo‘shliqlarni tenglashtirish</label>
  <p>Normalizatsiya minus, foiz va vaqt ajratgichi kabi belgilarni ham hisobdan chiqarishi mumkin. Belgilar muhim bo‘lsa, katakni olib tashlang va qayta hisoblang (qat’iy CER).</p>
  <div class="hintRow"><button type="button" class="compact" id="qualityRun">Xatoni hisoblash</button><button type="button" class="compact" id="qualityClear">Tozalash</button></div>
@@ -117,10 +134,15 @@ function qualityPanel(){
  editor.after(group)
  const gold=group.querySelector('#gold'),norm=group.querySelector('#normalize'),out=group.querySelector('output')
  const clear=()=>out.textContent=''
- for(const elem of [gold,norm])elem.addEventListener('input',clear)
- group.querySelector('#qualityClear').onclick=()=>{gold.value='';clear()}
+ const acceptReference=()=>{referenceNeedsReview=false;showReferenceReview();clear()}
+ gold.addEventListener('input',acceptReference)
+ norm.addEventListener('input',clear)
+ group.querySelector('#referenceReuse').onclick=acceptReference
+ group.querySelector('#qualityClear').onclick=()=>{gold.value='';acceptReference()}
+ showReferenceReview()
  group.querySelector('#qualityRun').onclick=()=>{
   try {
+   if(audit.available(revision,$('#mode').value)&&referenceNeedsReview)throw Error(referenceReviewMessage)
    const {total,edits,substitutions,deletions,insertions}=audit.score(gold.value,revision,$('#mode').value,norm.checked)
    out.textContent=`${norm.checked?'Normalizatsiyalangan':'Qat’iy'} CER · ${(edits*100/total).toFixed(2)}% · ${edits} ta tahrir / ${total} ta belgi. Almashtirilgan ${substitutions}, tushib qolgan ${deletions}, ortiqcha ${insertions}. Faqat ushbu namuna uchun.${norm.checked?' 0% ham minus, foiz yoki vaqt ajratgichi saqlanganini kafolatlamaydi. Qat’iy CER uchun katakni olib tashlab qayta hisoblang.':''}`
   } catch (err) { out.textContent=err.message }

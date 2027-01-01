@@ -30,4 +30,5 @@ jobs:
       - run: python -m pip install playwright==1.62.0
       - run: python -m playwright install --with-deps chromium
       - run: git fetch --no-tags --depth=1 origin c1b3816b8513fd5be87cf8194f2e92f893d9cd68
+      - run: git fetch --no-tags --depth=1 origin bf2e6d70635d6f456ab96083e716f13f7aa4bf2a
       - run: python test_stroke_browser.py

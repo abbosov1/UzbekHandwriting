@@ -13,8 +13,8 @@ after(()=>{console.warn=originalWarn})
 // and deferred ImageBitmap decoder. No OCR model inference or browser rendering.
 async function fixture(){
  const elements=new Map()
- for(const name of ['work','paper','msg','undo','result','clear','demo','width','file','camera','stop','cam','mode','size','read','modelLoad','cancelLoad','lineWarning','notice','gold','normalize','qualityScore','qualityRun','qualityClear','download','copy']){
-  const el={id:name,tagName:'BUTTON',textContent:'',value:'',hidden:false,disabled:false,addEventListener(){},after(){},focus(){},setPointerCapture(){},click(){return this.onclick?.({currentTarget:this,preventDefault(){}})}}
+ for(const name of ['work','paper','msg','undo','result','clear','demo','width','file','camera','stop','cam','mode','size','read','modelLoad','cancelLoad','lineWarning','notice','gold','normalize','qualityScore','qualityRun','qualityClear','referenceReview','referenceReuse','download','copy']){
+  const el={id:name,tagName:'BUTTON',textContent:'',value:'',hidden:false,disabled:false,listeners:{},addEventListener(kind,handler){(this.listeners[kind]??=[]).push(handler)},input(){for(const handler of this.listeners.input??[])handler()},after(){},focus(){},setPointerCapture(){},click(){return this.onclick?.({currentTarget:this,preventDefault(){}})}}
   elements.set(name,el)
  }
  const el=name=>elements.get(name)
@@ -250,4 +250,53 @@ test('CER mode and notation caveat reflect raw OCR, preserve counts and invalida
  globalThis.fakeOCR=async()=>{throw Error('fixture OCR failure')}
  await f.el('read').click()
  f.el('qualityRun').click();assert.match(f.el('qualityScore').textContent,/Avval/)
+})
+
+
+test('CER reference belongs to the current image, not the last OCR revision',async()=>{
+ const f=await fixture()
+ const reference=text=>{f.el('gold').value=text;f.el('gold').input()}
+ const score=()=>{f.el('qualityRun').click();return f.el('qualityScore').textContent}
+ const choose=async name=>{const p=f.choose(name);f.resolve(name);await p}
+ const read=async s=>{globalThis.fakeOCR=async()=>s;await f.el('read').click()}
+ const review=()=>{assert.equal(f.el('referenceReview').hidden,false);assert.equal(f.el('referenceReuse').hidden,false);assert.match(score(),/Rasm o‘zgardi/);assert.doesNotMatch(f.el('qualityScore').textContent,/CER ·/)}
+ await choose('Bugun');await read('Bugun');reference('Bugun');assert.match(score(),/CER · 0.00%/)
+ await choose('Salom');assert.equal(f.el('gold').value,'Bugun');assert.equal(f.el('qualityScore').textContent,'')
+ await read('Salom');review()
+ await read('Bugun');review()
+ reference('Salom')
+ assert.equal(f.el('referenceReview').hidden,true)
+ f.el('result').value='Salom';assert.match(score(),/CER · 100.00%/)
+ await read('Salom');assert.match(score(),/CER · 0.00%/)
+ f.el('mode').value='rus';f.el('mode').onchange();await read('Salom');assert.match(score(),/CER · 0.00%/)
+ f.el('normalize').checked=false;f.el('normalize').input();assert.match(score(),/Qat’iy CER · 0.00%/)
+ const failed=f.choose('bad');reference('Salom');f.reject('bad');await failed
+ await read('Salom');assert.equal(f.el('referenceReview').hidden,true);assert.match(score(),/CER · 0.00%/)
+ // Gold edited while file decode is pending must not be certified for replacement pixels.
+ const pending=f.choose('replacement');reference('Salom');f.resolve('replacement');await pending
+ await read('Salom');review()
+ f.el('referenceReuse').click();assert.equal(f.el('referenceReuse').hidden,true);assert.equal(f.el('qualityScore').textContent,'');assert.match(score(),/CER · 0.00%/)
+ // Superseded decoder cannot invalidate the confirmed newer reference.
+ const obsolete=f.choose('obsolete'),latest=f.choose('latest')
+ f.resolve('latest');await latest;reference('Salom');f.resolve('obsolete');await obsolete
+ await read('Salom');assert.match(score(),/CER · 0.00%/)
+ f.el('demo').click();await read('Bugun havo juda yaxshi');review()
+ f.el('qualityClear').click();assert.equal(f.el('referenceReview').hidden,true);assert.equal(f.el('gold').value,'');assert.match(score(),/To‘g‘ri matn kerak/)
+ f.el('clear').click();await read('');assert.equal(f.el('referenceReview').hidden,true);assert.match(score(),/To‘g‘ri matn kerak/)
+})
+test('a drawing and undo invalidate the old gold, including edits during a stroke',async()=>{
+ const f=await fixture()
+ const reference=text=>{f.el('gold').value=text;f.el('gold').input()}
+ const score=()=>{f.el('qualityRun').click();return f.el('qualityScore').textContent}
+ f.el('clear').click()
+ reference('Bugun')
+ f.paper.onpointerdown({isPrimary:true,button:0,pointerId:1,offsetX:30,offsetY:20})
+ assert.equal(f.el('referenceReview').hidden,false)
+ reference('Salom')
+ f.paper.onpointermove({pointerId:1,offsetX:80,offsetY:35})
+ f.paper.onpointerup({pointerId:1})
+ globalThis.fakeOCR=async()=> 'Salom';await f.el('read').click()
+ assert.match(score(),/Rasm o‘zgardi/)
+ f.el('referenceReuse').click();assert.match(score(),/CER · 0.00%/)
+ f.el('undo').click();await f.el('read').click();assert.match(score(),/Rasm o‘zgardi/)
 })

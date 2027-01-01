@@ -53,7 +53,7 @@ python experiment.py
 
 Panel natijada tanlangan rejimni (normalizatsiyalangan yoki qat’iy CER) ko‘rsatadi. Normalizatsiya `−4,5%` va `4,5`, yoki `14:05` va `14 05` ni teng deb hisoblashi mumkin. Bunday belgilar muhim bo‘lganda katakni olib tashlab, qat’iy CER ni qayta hisoblang va asl rasm bilan solishtiring. Qat’iy rejim ham NFC va chet bo‘shliqlarini tenglashtiradi; har bir format farqi ma’no xatosi degani emas.
 
-Hisob joriy matnga tegishli. Modelni baholash uchun natijani tahrirlashdan oldin tekshiring. Vaznlar o‘zgarmadi.
+Hisob joriy rasmga tegishli. Yangi rasm yuklansa, surat olinsa yoki yozuv maydoni o‘zgarsa, avvalgi to‘g‘ri matn ko‘rinib turadi, lekin CER hisoblashdan oldin uni tahrirlash yoki «Shu matn yangi rasmga mos» tugmasi bilan tasdiqlash kerak. Bir rasmda modelni yoki CER rejimini almashtirganda va rasm ochilmay, avvalgi tasvir o‘zgarmasa, to‘g‘ri matnni qayta tasdiqlash shart emas. Bu rasm va reference mosligini himoyalaydi; OCR algoritmi, CER hisobi va vaznlar o‘zgarmadi.
 
 ```bash
 node --test test_quality.mjs
