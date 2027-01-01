@@ -146,3 +146,23 @@ Bitta upstream checkpoint turli ishga tushirish yo‘llarining bir xil natijasin
 
 Mustaqil, yozuvchi-guruhlari ajratilgan va tekshirilgan reference satrlari oldindan muzlatilganda har bir aniq ishlov yo‘li uchun alohida external manifest saqlang: source commit, runtime versiyasi, asl safetensors yoki tegishli encoder+decoder hash, tokenizer hash, crop/resize, dekoder sozlamalari va tugallanish/xato holatini run provenance yozuvida qayd eting. Bitta satrning turli yo‘l natijalari bir xil tekshirilgan reference bilan juft solishtirilsin; bo‘sh javoblar saqlansin, muvaffaqiyatsiz/kutilganidan tugallanmagan chaqiruvlar yashirilmasin. Strict va normalizatsiyalangan CER, yozuvchi/yozuv bo‘yicha denominatorlar va muvaffaqiyatsiz chaqiruvlar har yo‘l uchun alohida berilsin. Yangi schema, code, model yoki Pages o‘zgarmadi; ishlov farqi qaysi yo‘l aniqroq ekanini isbotlamaydi. Yangi mustaqil qo‘lyozma natijasi yo‘q.
 
+
+### Ixtiyoriy pipeline-provenance external rejimi (v1)
+
+```sh
+node evaluate_handwriting.mjs --external-pipeline private-pipeline-manifest.json
+```
+
+Eski external obyektning barcha majburiy maydonlari saqlanadi, faqat `mode: "external-pipeline-v1"` bo‘ladi. Obyektga va **har bir test qatoriga** aynan bir xil quyidagi ikki maydonni kiriting:
+
+- `pipeline_backend`: aniq `"python-pytorch"`, `"browser-onnx-local"` yoki `"browser-onnx-pages"`.
+- `pipeline_receipt_sha256`: shu aniq ishlov yo‘li uchun mavjud, inference producer qayd qilgan o‘zgarmas provenance hujjatining SHA-256 qiymati (64 kichik harfli hex belgisi, bo‘shliqsiz). Hujjatda ishlatilgan source, runtime, artefakt/tokenizer hashlari, preprocessing va dekoder sozlamalari bo‘lsin. Har bir javob ishlab chiqarilgan paytda shu yo‘lga bog‘lanishi kerak. Haqiqiy hujjat yoki bog‘lanish bo‘lmasa, hash yoki backend o‘ylab topmang.
+
+Masalan, Python va Pages javoblari bir xil upstream model revisionga ega bo‘lsa ham ularni bir pipeline manifestda jamlab bo‘lmaydi. Bir backendda ikki turli receipt SHA-256 ham rad etiladi. Yo‘q, noto‘g‘ri yoki mos kelmaydigan deklaratsiyada hisoblanmaydi. Xuddi shu qoidalar `evaluateExternalPipeline(manifest)` API uchun ishlaydi. Natija avvalgi strict, browser-normalized, micro, writer-median va per-script CER hisoblarini, faqat pipeline backend, opaque digest va `pipeline_provenance` izohini beradi; hujjat manzili, pseudonym, reference, prediction va receipt hujjati chop etilmaydi. Tekshiruv **caller-attested** deklaratsiyalar mosligini nazorat qiladi; fayllarni yoki haqiqiy ijroni mustaqil tekshirmaydi, trening overlap noma’lum qoladi. Bir xil hash modelning aniqligini isbotlamaydi.
+
+Eski `--external` va writer-split CLI buyruqlarining va mavjud API'larning sonli hisobi hamda JSON stdout shakli saqlanadi. Eski CLI stderr orqali pipeline identity noma’lum va ishlov yo‘llari aralash bo‘lishi mumkinligi haqida ogohlantiradi. Eski API'dan olingan natijalar ham pipeline-attested emas. `pipeline_backend`, `pipeline_receipt_sha256` yoki eski noaniq `pipeline_receipt` maydoni berilib, eski rejim tanlansa xato va yangi rejimga o‘tish ko‘rsatmasi chiqadi; yangi rejimda faqat ikkita aniq maydondan foydalaning. Bu ixtiyoriy, model inference yoki model sifatini o‘lchashning yangi usuli emas; oldingi CER algoritmi, model/artefakt, dataset va web demo o‘zgarmaydi.
+
+```sh
+node --test test_quality.mjs
+```
+Fikriy yozuv/receipt fixturelari yangi API va haqiqiy CLI orqali bir xil sonli natijani, aralash backend/hash va noto‘g‘ri deklaratsiyaning rad etilishini, eski stdout/warning va maxfiy satrlar chiqmasligini tekshiradi. Bu haqiqiy model identifikatsiyasi yoki OCR aniqligi dalili emas.

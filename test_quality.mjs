@@ -196,7 +196,7 @@ test('early EOS with empty output is complete without a repeat warning',async()=
  assert.equal(f.calls(),1)
 })
 
-import {evaluateExternal} from './evaluate_handwriting.mjs'
+import {evaluateExternal,evaluateExternalPipeline} from './evaluate_handwriting.mjs'
 import {mkdtempSync,writeFileSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -253,11 +253,133 @@ test('actual CLI explicit external switch preserves strict legacy behavior and a
   writeFileSync(path,JSON.stringify([{id:'A',writer_id:'w2',split:'train'},extRow]))
   const legacy=run(path);assert.equal(legacy.status,0,legacy.stderr)
   assert.equal(JSON.parse(legacy.stdout).micro_cer,1/3)
+  assert.match(legacy.stderr,/Pipeline identity not established; legacy results may mix runtimes/)
+  assert.equal(legacy.stdout,JSON.stringify(evaluateWriterSplit([{id:'A',writer_id:'w2',split:'train'},extRow]),null,2)+'\n')
   writeFileSync(path,JSON.stringify(external([extRow])))
   assert.notEqual(run(path).status,0)
   const report=run('--external',path);assert.equal(report.status,0,report.stderr)
   assert.equal(JSON.parse(report.stdout).browser_normalized.edits,0)
+  assert.match(report.stderr,/Pipeline identity not established; legacy results may mix runtimes/)
+  assert.equal(report.stdout,JSON.stringify(evaluateExternal(external([extRow])),null,2)+'\n')
   for(const secret of ['fictional collection record','invented fixture','w1','o‘t',"o't"])
    assert.equal(report.stdout.includes(secret),false)
+ }finally{rmSync(dir,{recursive:true,force:true})}
+})
+
+const fixtureDigest='a0'.repeat(32) // fictional receipt only, never a real pipeline identity
+const fixtureLabels={pipeline_backend:'python-pytorch',pipeline_receipt_sha256:fixtureDigest}
+const pipeline=(rows,backend=fixtureLabels.pipeline_backend,digest=fixtureDigest)=>({
+ ...external(rows.map(r=>({...r,pipeline_backend:backend,pipeline_receipt_sha256:digest}))),
+ mode:'external-pipeline-v1',pipeline_backend:backend,pipeline_receipt_sha256:digest
+})
+
+test('legacy API retains the exact result shape and scores without pipeline labels',()=>{
+ const score=(edits,normalize)=>({test_lines:1,test_writers:1,reference_characters:3,edits,
+  micro_cer:edits/3,median_writer_cer:edits/3,normalize})
+ const paired={strict:score(1,false),browser_normalized:score(0,true)}
+ const expected={mode:'external',model_revision:'a'.repeat(40),collection_source:'caller-attested record',
+  collection_independence:'caller-attested separate from local model development',
+  upstream_training_overlap:'unknown',rights_and_reference:'caller-attested',script_assignment:'caller-attested',
+  prediction:'caller-attested unedited',...paired,per_script:{latin:paired}}
+ assert.equal(JSON.stringify(evaluateExternal(external([extRow]))),JSON.stringify(expected))
+ assert.deepEqual(evaluateExternal(external([{...extRow,unrelated_extra_metadata:'allowed'}])),expected)
+ const split=[{id:'A',writer_id:'w2',split:'train'},extRow]
+ assert.equal(JSON.stringify(evaluateWriterSplit(split)),JSON.stringify({
+  ...score(1,false),upstream_training_overlap:'not established',rights_and_reference:'caller-attested'
+ }))
+})
+
+test('pipeline-v1 uses the existing aggregate arithmetic separately for each exact declared backend',()=>{
+ const blank={...extRow,id:'blank-row',writer_id:'writer-two',script:'cyrillic',reference:'абв',prediction:''}
+ const rows=[extRow,blank],legacy=evaluateExternal(external(rows))
+ for(const backend of ['python-pytorch','browser-onnx-local','browser-onnx-pages']){
+  const manifest=pipeline(rows,backend),snapshot=JSON.stringify(manifest)
+  const result=evaluateExternalPipeline(manifest)
+  assert.equal(JSON.stringify(manifest),snapshot)
+  const {mode,pipeline_backend,pipeline_receipt_sha256,pipeline_provenance,...common}=result
+  assert.equal(mode,'external-pipeline-v1')
+  assert.equal(pipeline_backend,backend)
+  assert.equal(pipeline_receipt_sha256,fixtureDigest)
+  assert.equal(pipeline_provenance,'caller-attested; artifact and runtime identity not independently verified')
+  assert.deepEqual({mode:'external',...common},legacy)
+  assert.equal(result.strict.micro_cer,4/6)
+  assert.equal(result.browser_normalized.micro_cer,3/6)
+ }
+})
+
+test('mixed pipeline identities fail closed even with the same upstream model revision',()=>{
+ const manifest=pipeline([extRow,{...extRow,id:'second-row'}])
+ const variants=[
+  {pipeline_backend:'browser-onnx-pages'},
+  {pipeline_receipt_sha256:'b0'.repeat(32)},
+  {pipeline_backend:'browser-onnx-local',pipeline_receipt_sha256:'c0'.repeat(32)},
+  {pipeline_receipt:{backend:'browser-onnx-pages'}},
+  {pipeline_backend:undefined},
+  {pipeline_receipt_sha256:undefined}
+ ]
+ for(const patch of variants)
+  assert.throws(()=>evaluateExternalPipeline({...manifest,rows:[manifest.rows[0],{...manifest.rows[1],...patch}]}),/Every test row/)
+ const {pipeline_backend:_,...withoutBackend}=manifest.rows[0]
+ const {pipeline_receipt_sha256:__,...withoutReceipt}=manifest.rows[0]
+ for(const row of [withoutBackend,withoutReceipt])
+  assert.throws(()=>evaluateExternalPipeline({...manifest,rows:[row]}),/Every test row/)
+ assert.throws(()=>evaluateExternalPipeline({...manifest,rows:[Object.assign(Object.create(fixtureLabels),extRow)]}),/Every test row/)
+})
+
+test('pipeline manifest rejects unknown backends, invalid hashes, and missing or ambiguous labels',()=>{
+ const manifest=pipeline([extRow])
+ for(const backend of [undefined,null,'Python-PyTorch','python-pytorch ','browser-onnx','tesseract'])
+  assert.throws(()=>evaluateExternalPipeline({...manifest,pipeline_backend:backend}),/supported backend/)
+ for(const digest of [undefined,null,'a'.repeat(40),'a'.repeat(63),'a'.repeat(65),'A'.repeat(64),fixtureDigest+'\n',fixtureDigest+' ','z'.repeat(64),123])
+  assert.throws(()=>evaluateExternalPipeline({...manifest,pipeline_receipt_sha256:digest}),/receipt SHA-256/)
+ assert.throws(()=>evaluateExternalPipeline({...manifest,pipeline_receipt:{backend:'python-pytorch'}}),/receipt SHA-256/)
+ const {pipeline_backend:_,...withoutBackend}=manifest
+ const {pipeline_receipt_sha256:__,...withoutReceipt}=manifest
+ for(const candidate of [withoutBackend,withoutReceipt,Object.assign(Object.create(fixtureLabels),external(manifest.rows),{mode:'external-pipeline-v1'})])
+  assert.throws(()=>evaluateExternalPipeline(candidate),/supported backend/)
+ for(const patch of [{split:'train'},{kind:'synthetic'},{prediction_unedited:false},{script:'unknown'},{reference_verified:false}])
+  assert.throws(()=>evaluateExternalPipeline({...manifest,rows:[{...manifest.rows[0],...patch}]}))
+})
+
+test('legacy APIs do not silently discard the versioned receipt labels',()=>{
+ const manifest=external([extRow]),train={id:'A',writer_id:'w2',split:'train'}
+ for(const patch of [
+  {pipeline_backend:'python-pytorch'},{pipeline_receipt_sha256:fixtureDigest},
+  {pipeline_receipt:{backend:'browser-onnx-pages'}}
+ ]){
+  assert.throws(()=>evaluateExternal({...manifest,...patch}),/versioned --external-pipeline/)
+  assert.throws(()=>evaluateExternal(external([{...extRow,...patch}])),/versioned --external-pipeline/)
+  assert.throws(()=>evaluateWriterSplit([train,{...extRow,...patch}]),/versioned --external-pipeline/)
+  assert.throws(()=>evaluateWriterSplit([{...train,...patch},extRow]),/versioned --external-pipeline/)
+ }
+})
+
+test('actual pipeline CLI preserves privacy and rejects mixed labels and a wrong version switch',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'uzbek-cer-pipeline-fixture-'))
+ try{
+  const path=join(dir,'private-synthetic-manifest.json'),cli=fileURLToPath(new URL('./evaluate_handwriting.mjs',import.meta.url))
+  const run=(...args)=>spawnSync(process.execPath,[cli,...args],{encoding:'utf8'})
+  const row={...extRow,id:'fictional-row-private',writer_id:'fictional-writer-private',
+   reference:'fictional-reference-private',prediction:'fictional-prediction-private',
+   license_or_consent:'fictional-rights-private'}
+  const manifest={...pipeline([row]),source_record:'fictional-source-private'}
+  const secrets=[row.id,row.writer_id,row.reference,row.prediction,row.license_or_consent,manifest.source_record,path]
+  writeFileSync(path,JSON.stringify(manifest))
+  const result=run('--external-pipeline',path)
+  assert.equal(result.status,0,result.stderr)
+  assert.equal(result.stderr,'')
+  assert.equal(result.stdout,JSON.stringify(evaluateExternalPipeline(manifest),null,2)+'\n')
+  for(const secret of secrets)assert.equal((result.stdout+result.stderr).includes(secret),false)
+  const wrong=run('--external',path)
+  assert.notEqual(wrong.status,0);assert.equal(wrong.stdout,'')
+  writeFileSync(path,JSON.stringify({...manifest,rows:[{...manifest.rows[0],pipeline_backend:'browser-onnx-pages'}]}))
+  const mixed=run('--external-pipeline',path)
+  assert.notEqual(mixed.status,0);assert.equal(mixed.stdout,'');assert.match(mixed.stderr,/Every test row/)
+  for(const secret of secrets)assert.equal(mixed.stderr.includes(secret),false)
+  writeFileSync(path,JSON.stringify(external([{...row,pipeline_receipt_sha256:fixtureDigest}])))
+  const old=run('--external',path)
+  assert.notEqual(old.status,0);assert.equal(old.stdout,'');assert.match(old.stderr,/versioned --external-pipeline/)
+  writeFileSync(path,JSON.stringify(external([row])))
+  assert.notEqual(run('--external-pipeline',path).status,0)
  }finally{rmSync(dir,{recursive:true,force:true})}
 })

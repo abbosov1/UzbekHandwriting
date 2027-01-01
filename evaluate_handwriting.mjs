@@ -5,6 +5,17 @@ import {measure} from './webapp/quality.mjs'
 // Identifiers are case-sensitive pseudonyms: reject rather than rewrite.
 const canonicalId=s=>typeof s==='string'&&s===s.trim()&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(s)
 const scripts=['latin','cyrillic','mixed','other']
+const pipelineBackends=['python-pytorch','browser-onnx-local','browser-onnx-pages']
+const pipelineFields=['pipeline_backend','pipeline_receipt_sha256','pipeline_receipt']
+const has=(obj,key)=>obj!==null&&typeof obj==='object'&&Object.prototype.hasOwnProperty.call(obj,key)
+const validReceipt=s=>typeof s==='string'&&s.length===64&&/^[a-f0-9]{64}$/.test(s)
+const legacyWarning='Pipeline identity not established; legacy results may mix runtimes. Use --external-pipeline for caller-attested pipeline provenance.'
+
+function rejectLegacyPipelineLabels(manifest,rows){
+  const labeled=r=>pipelineFields.some(k=>has(r,k))
+  if(labeled(manifest)||rows.some(labeled))
+    throw Error('Pipeline receipt labels require the versioned --external-pipeline mode; legacy scoring cannot attest a pipeline.')
+}
 function validate(rows,external=false){
   if(!Array.isArray(rows)||!rows.length)throw Error('Manifest must contain rows.')
   const owners=new Map(),ids=new Set(),tests=[]
@@ -48,38 +59,67 @@ function aggregate(rows,normalize){
 
 // Preserve legacy declared writer-split API and strict CLI default.
 export function evaluateWriterSplit(rows,normalize=false){
-  return {...aggregate(validate(rows),normalize),
+  const tests=validate(rows)
+  rejectLegacyPipelineLabels(null,rows)
+  return {...aggregate(tests,normalize),
     upstream_training_overlap:'not established',rights_and_reference:'caller-attested'}
 }
 function paired(rows){
   return {strict:aggregate(rows,false),browser_normalized:aggregate(rows,true)}
 }
 
-// Frozen-model external evaluation cannot establish upstream training overlap.
+// External evaluation cannot establish upstream training overlap.
 // Source records and predictions stay private; only aggregate scores are printed.
-export function evaluateExternal(manifest){
-  if(!manifest||Array.isArray(manifest)||manifest.mode!=='external'||
+function externalRows(manifest,mode){
+  if(!manifest||Array.isArray(manifest)||manifest.mode!==mode||
      typeof manifest.source_record!=='string'||!manifest.source_record.trim()||
      typeof manifest.model_revision!=='string'||manifest.model_revision!==manifest.model_revision.trim()||!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(manifest.model_revision)||
      typeof manifest.collection_independence_attested!=='boolean')
     throw Error('External manifest requires mode, source record, pinned model revision and collection-independence attestation.')
-  const rows=validate(manifest.rows,true)
+  return validate(manifest.rows,true)
+}
+function externalResult(manifest,rows){
   const per_script={}
   for(const script of scripts){
     const group=rows.filter(r=>r.script===script)
     if(group.length)per_script[script]=paired(group)
   }
-  return {mode:'external',model_revision:manifest.model_revision,
+  return {mode:manifest.mode,model_revision:manifest.model_revision,
     collection_source:'caller-attested record',
     collection_independence:manifest.collection_independence_attested?'caller-attested separate from local model development':'not established',
     upstream_training_overlap:'unknown',rights_and_reference:'caller-attested',script_assignment:'caller-attested',
     prediction:'caller-attested unedited',...paired(rows),per_script}
 }
+// Legacy API keeps the existing result schema; it does not establish pipeline identity.
+export function evaluateExternal(manifest){
+  const rows=externalRows(manifest,'external')
+  rejectLegacyPipelineLabels(manifest,rows)
+  return externalResult(manifest,rows)
+}
+
+// The producer attests the receipt. Matching labels do not verify files or execution.
+export function evaluateExternalPipeline(manifest){
+  const rows=externalRows(manifest,'external-pipeline-v1')
+  const backend=manifest.pipeline_backend,digest=manifest.pipeline_receipt_sha256
+  if(!has(manifest,'pipeline_backend')||!has(manifest,'pipeline_receipt_sha256')||
+     !pipelineBackends.includes(backend)||!validReceipt(digest)||has(manifest,'pipeline_receipt'))
+    throw Error('Pipeline mode requires a supported backend and a lower-case 64-hex receipt SHA-256.')
+  for(const r of rows){
+    if(has(r,'pipeline_receipt')||!has(r,'pipeline_backend')||!has(r,'pipeline_receipt_sha256')||
+       r.pipeline_backend!==backend||r.pipeline_receipt_sha256!==digest)
+      throw Error('Every test row must declare the same pipeline backend and receipt SHA-256 as the manifest.')
+  }
+  return {...externalResult(manifest,rows),pipeline_backend:backend,pipeline_receipt_sha256:digest,
+    pipeline_provenance:'caller-attested; artifact and runtime identity not independently verified'}
+}
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
-  const args=process.argv.slice(2),external=args.length===2&&args[0]==='--external'
-  if(!(args.length===1||external))throw Error('Usage: node evaluate_handwriting.mjs [--external] manifest.json')
+  const args=process.argv.slice(2),external=args.length===2&&args[0]==='--external',
+    pipeline=args.length===2&&args[0]==='--external-pipeline'
+  if(!(args.length===1||external||pipeline))throw Error('Usage: node evaluate_handwriting.mjs [--external|--external-pipeline] manifest.json')
   let manifest
   try{manifest=JSON.parse(readFileSync(args.at(-1),'utf8'))}
   catch{throw Error('Unable to read valid JSON manifest.')}
-  console.log(JSON.stringify(external?evaluateExternal(manifest):evaluateWriterSplit(manifest),null,2))
+  const result=pipeline?evaluateExternalPipeline(manifest):external?evaluateExternal(manifest):evaluateWriterSplit(manifest)
+  if(!pipeline)console.error(legacyWarning)
+  console.log(JSON.stringify(result,null,2))
 }
