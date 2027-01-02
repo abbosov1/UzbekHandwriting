@@ -166,3 +166,23 @@ Eski `--external` va writer-split CLI buyruqlarining va mavjud API'larning sonli
 node --test test_quality.mjs
 ```
 Fikriy yozuv/receipt fixturelari yangi API va haqiqiy CLI orqali bir xil sonli natijani, aralash backend/hash va noto‘g‘ri deklaratsiyaning rad etilishini, eski stdout/warning va maxfiy satrlar chiqmasligini tekshiradi. Bu haqiqiy model identifikatsiyasi yoki OCR aniqligi dalili emas.
+
+
+### Ixtiyoriy muzlatilgan cohort va yakuniy holat tekshiruvi (v1)
+
+```sh
+node evaluate_handwriting.mjs --external-cohort private-cohort.json private-run.json
+```
+
+Inference boshlanishidan **oldin** alohida xususiy UTF-8 JSON receipt yarating: `mode: "cohort-v1"`, `scoring_policy: "completed-only-and-missing-as-empty-v1"`, `private_nonce` (kriptografik tasodifiy 32 baytning 64 kichik harfli hex ko‘rinishi; xususiy qoladi), `lines` (har biri `id`, `writer_id`, `script`, `reference` maydonlari). Receiptni o‘zgartirmasdan saqlang; turli pipeline sinovlarida aynan shu fayl ishlatilsin. Run manifest avvalgi pipeline-v1 maydonlari bilan, lekin `mode: "external-cohort-v1"`; manifest va har bir satrda `cohort_receipt_sha256` (aynan receipt fayli baytlarining SHA-256). Har satrda bitta `attempt_status`:
+
+- `completed`: bo‘sh bo‘lmagan asl prediction.
+- `completed-empty`: asl javob bo‘sh yoki faqat chet bo‘shliqlar.
+- `partial-cap`: cheklovda to‘xtagan, qaytgan asl prediction (bo‘sh bo‘lishi mumkin).
+- `timeout`, `failed`, `not-attempted`: prediction va prediction_unedited maydonlari umuman bo‘lmaydi.
+
+Qaytgan uchta holatda `prediction_unedited: true` va string `prediction` majburiy. Har bir kutilgan ID aynan bir marta yakuniy holatga ega bo‘lishi, yozuvchi, yozuv va reference receiptga aynan mos bo‘lishi kerak. Yo‘q, begona, takrorlangan yoki qarama-qarshi satrlar rad etiladi; timeoutga eski prediction qo‘shib bo‘lmaydi. Biror ID qayta sinalsa, oldindan belgilangan yakuniy natija tanlash qoidasi bo‘yicha bitta terminal yozuv qoldiriladi. Dastur retry tarixini yoki receipt inference oldidan tayyorlanganini mustaqil tekshirmaydi.
+
+`completed_only` faqat completed va completed-empty satrlarni qamrab oladi (bunday satr yo‘q bo‘lsa null). `end_to_end_missing_as_empty` oldindan e’lon qilingan diagnostika: partial-cap asl qaytgan matn bilan, qolgan uchta qaytmagan holat bo‘sh prediction bilan hisoblanadi. Ikkalasida strict va browser-normalized CER, writer-median va script hisoblari saqlanadi; completion coverage va holat sonlari alohida. Bu end-to-end policy boshqa penalty siyosatiga teng emas. Receipt digest bir xil bo‘lsa aynan bir xil deklaratsiyalangan cohort va scoring policy ishlatilganini bildiradi; bajarilish, real ma’lumot, haqiqiy mustaqillik yoki model aniqligi isboti emas. Faqat umumiy hisob va digestlar chiqadi, xususiy nonce, ID, reference, prediction va huquq matnlari chiqmaydi. Eski CLI/API shakllari o‘zgarmagan; ular cohort to‘liqligini tekshirmaydi. Yangi qo‘lyozma, model yoki web demo o‘zgarishi yo‘q.
+
+`node --test test_quality.mjs` sintetik 3/2 satrli misol, holatlar, maxfiylik va haqiqiy CLI tekshiruvini bajaradi.
