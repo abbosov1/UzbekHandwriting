@@ -1,4 +1,5 @@
 import {readFileSync} from 'node:fs'
+import {createHash} from 'node:crypto'
 import {pathToFileURL} from 'node:url'
 import {measure} from './webapp/quality.mjs'
 
@@ -9,6 +10,10 @@ const pipelineBackends=['python-pytorch','browser-onnx-local','browser-onnx-page
 const pipelineFields=['pipeline_backend','pipeline_receipt_sha256','pipeline_receipt']
 const has=(obj,key)=>obj!==null&&typeof obj==='object'&&Object.prototype.hasOwnProperty.call(obj,key)
 const validReceipt=s=>typeof s==='string'&&s.length===64&&/^[a-f0-9]{64}$/.test(s)
+const rejectCohortLabels=(manifest,rows)=>{
+  if(has(manifest,'cohort_receipt_sha256')||rows.some(r=>has(r,'cohort_receipt_sha256')))
+    throw Error('Cohort receipt labels require --external-cohort.')
+}
 const legacyWarning='Pipeline identity not established; legacy results may mix runtimes. Use --external-pipeline for caller-attested pipeline provenance.'
 
 function rejectLegacyPipelineLabels(manifest,rows){
@@ -61,6 +66,7 @@ function aggregate(rows,normalize){
 export function evaluateWriterSplit(rows,normalize=false){
   const tests=validate(rows)
   rejectLegacyPipelineLabels(null,rows)
+  rejectCohortLabels(null,rows)
   return {...aggregate(tests,normalize),
     upstream_training_overlap:'not established',rights_and_reference:'caller-attested'}
 }
@@ -94,12 +100,12 @@ function externalResult(manifest,rows){
 export function evaluateExternal(manifest){
   const rows=externalRows(manifest,'external')
   rejectLegacyPipelineLabels(manifest,rows)
+  rejectCohortLabels(manifest,rows)
   return externalResult(manifest,rows)
 }
 
 // The producer attests the receipt. Matching labels do not verify files or execution.
-export function evaluateExternalPipeline(manifest){
-  const rows=externalRows(manifest,'external-pipeline-v1')
+function checkedPipeline(manifest,rows){
   const backend=manifest.pipeline_backend,digest=manifest.pipeline_receipt_sha256
   if(!has(manifest,'pipeline_backend')||!has(manifest,'pipeline_receipt_sha256')||
      !pipelineBackends.includes(backend)||!validReceipt(digest)||has(manifest,'pipeline_receipt'))
@@ -109,17 +115,99 @@ export function evaluateExternalPipeline(manifest){
        r.pipeline_backend!==backend||r.pipeline_receipt_sha256!==digest)
       throw Error('Every test row must declare the same pipeline backend and receipt SHA-256 as the manifest.')
   }
-  return {...externalResult(manifest,rows),pipeline_backend:backend,pipeline_receipt_sha256:digest,
+  return {pipeline_backend:backend,pipeline_receipt_sha256:digest,
     pipeline_provenance:'caller-attested; artifact and runtime identity not independently verified'}
 }
+export function evaluateExternalPipeline(manifest){
+  const rows=externalRows(manifest,'external-pipeline-v1')
+  rejectCohortLabels(manifest,rows)
+  const provenance=checkedPipeline(manifest,rows)
+  return {...externalResult(manifest,rows),...provenance}
+}
+
+
+const cohortPolicy='completed-only-and-missing-as-empty-v1'
+const outcomes=['completed','completed-empty','partial-cap','timeout','failed','not-attempted']
+const returned=new Set(outcomes.slice(0,3))
+const completed=new Set(outcomes.slice(0,2))
+function scoreGroup(rows){
+  if(!rows.length)return null
+  const per_script={}
+  for(const script of scripts){
+    const group=rows.filter(r=>r.script===script)
+    if(group.length)per_script[script]=paired(group)
+  }
+  return {...paired(rows),per_script}
+}
+
+// The separate receipt must be frozen before inference. Its exact bytes bind
+// IDs, references, writers, scripts and the scoring policy, not actual execution.
+export function evaluateExternalCohort(manifest,receiptText){
+  if(typeof receiptText!=='string')throw Error('Cohort receipt text required.')
+  const digest=createHash('sha256').update(receiptText,'utf8').digest('hex')
+  let receipt
+  try{receipt=JSON.parse(receiptText)}catch{throw Error('Invalid cohort receipt JSON.')}
+  if(!manifest||manifest.mode!=='external-cohort-v1'||!has(manifest,'cohort_receipt_sha256')||
+     manifest.cohort_receipt_sha256!==digest||!receipt||receipt.mode!=='cohort-v1'||
+     receipt.scoring_policy!==cohortPolicy||!validReceipt(receipt.private_nonce)||
+     !Array.isArray(receipt.lines)||!receipt.lines.length||!Array.isArray(manifest.rows))
+    throw Error('Cohort mode requires matching receipt SHA-256, private nonce, policy and expected lines.')
+  const expected=new Map()
+  for(const row of receipt.lines){
+    if(!row||!canonicalId(row.id)||!canonicalId(row.writer_id)||expected.has(row.id)||
+       !scripts.includes(row.script)||typeof row.reference!=='string')
+      throw Error('Invalid or duplicate expected cohort line.')
+    // Reject empty references even if the eventual outcome never completed.
+    measure(row.reference,'',false);measure(row.reference,'',true)
+    expected.set(row.id,row)
+  }
+  const seen=new Set(),counts=Object.fromEntries(outcomes.map(k=>[k,0]))
+  const prepared=[]
+  for(const row of manifest.rows){
+    if(!row||!expected.has(row.id)||seen.has(row.id))throw Error('Foreign or duplicate cohort outcome.')
+    const frozen=expected.get(row.id),status=row.attempt_status
+    if(row.writer_id!==frozen.writer_id||row.reference!==frozen.reference||row.script!==frozen.script||
+       !outcomes.includes(status)||row.cohort_receipt_sha256!==digest)
+      throw Error('Cohort line or terminal outcome mismatch.')
+    if(returned.has(status)){
+      if(!has(row,'prediction')||typeof row.prediction!=='string'||row.prediction_unedited!==true||
+         (status==='completed'&&!row.prediction.trim())||(status==='completed-empty'&&row.prediction.trim()))
+        throw Error('Returned prediction and terminal outcome mismatch.')
+    }else if(has(row,'prediction')||has(row,'prediction_unedited')){
+      throw Error('Non-returned outcome cannot carry a prediction.')
+    }
+    seen.add(row.id);counts[status]++
+    prepared.push({...row,prediction:returned.has(status)?row.prediction:'',prediction_unedited:true})
+  }
+  if(seen.size!==expected.size)throw Error('Missing expected cohort outcome.')
+  // Reuse all existing external validation and pipeline consistency checks.
+  const rows=externalRows({...manifest,rows:prepared},'external-cohort-v1')
+  const provenance=checkedPipeline(manifest,rows)
+  const done=rows.filter(r=>completed.has(r.attempt_status))
+  return {mode:manifest.mode,model_revision:manifest.model_revision,...provenance,
+    cohort_receipt_sha256:digest,scoring_policy:cohortPolicy,
+    cohort_provenance:'caller-supplied frozen receipt; preregistration and execution not independently verified',
+    collection_independence:manifest.collection_independence_attested?'caller-attested separate from local model development':'not established',
+    upstream_training_overlap:'unknown',rights_and_reference:'caller-attested',
+    expected_lines:expected.size,attempted_lines:expected.size-counts['not-attempted'],
+    returned_prediction_lines:rows.filter(r=>returned.has(r.attempt_status)).length,
+    nonempty_returned_lines:rows.filter(r=>returned.has(r.attempt_status)&&r.prediction.trim()).length,
+    completed_lines:done.length,completed_coverage:done.length/expected.size,outcomes:counts,
+    completed_only:scoreGroup(done),
+    end_to_end_missing_as_empty:scoreGroup(rows)}
+}
+
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const args=process.argv.slice(2),external=args.length===2&&args[0]==='--external',
-    pipeline=args.length===2&&args[0]==='--external-pipeline'
-  if(!(args.length===1||external||pipeline))throw Error('Usage: node evaluate_handwriting.mjs [--external|--external-pipeline] manifest.json')
+    pipeline=args.length===2&&args[0]==='--external-pipeline',
+    cohort=args.length===3&&args[0]==='--external-cohort'
+  if(!(args.length===1||external||pipeline||cohort))throw Error('Usage: node evaluate_handwriting.mjs [--external|--external-pipeline] manifest.json OR --external-cohort cohort.json manifest.json')
   let manifest
   try{manifest=JSON.parse(readFileSync(args.at(-1),'utf8'))}
   catch{throw Error('Unable to read valid JSON manifest.')}
-  const result=pipeline?evaluateExternalPipeline(manifest):external?evaluateExternal(manifest):evaluateWriterSplit(manifest)
-  if(!pipeline)console.error(legacyWarning)
+  let receipt
+  if(cohort){try{receipt=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(readFileSync(args[1]))}catch{throw Error('Unable to read cohort receipt.')}}
+  const result=cohort?evaluateExternalCohort(manifest,receipt):pipeline?evaluateExternalPipeline(manifest):external?evaluateExternal(manifest):evaluateWriterSplit(manifest)
+  if(!pipeline&&!cohort)console.error(legacyWarning)
   console.log(JSON.stringify(result,null,2))
 }

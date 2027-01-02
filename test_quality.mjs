@@ -383,3 +383,107 @@ test('actual pipeline CLI preserves privacy and rejects mixed labels and a wrong
   assert.notEqual(run('--external-pipeline',path).status,0)
  }finally{rmSync(dir,{recursive:true,force:true})}
 })
+
+import {createHash} from 'node:crypto'
+import {evaluateExternalCohort} from './evaluate_handwriting.mjs'
+
+const syntheticCohort=(rows)=>{
+ const receipt={mode:'cohort-v1',scoring_policy:'completed-only-and-missing-as-empty-v1',
+  private_nonce:'d'.repeat(64),lines:rows.map(({id,writer_id,reference,script})=>({id,writer_id,reference,script}))}
+ const text=JSON.stringify(receipt)
+ const digest=createHash('sha256').update(text).digest('hex')
+ const manifest={...pipeline(rows),mode:'external-cohort-v1',cohort_receipt_sha256:digest}
+ manifest.rows=manifest.rows.map(r=>({...r,cohort_receipt_sha256:digest}))
+ return {receipt,text,manifest}
+}
+const cohortRows=['kitob','qalam','daftar'].map((reference,i)=>({...extRow,id:'synthetic-line-'+i,
+ writer_id:i<2?'synthetic-writer-a':'synthetic-writer-b',reference,prediction:i<2?reference:'',
+ attempt_status:i<2?'completed':'completed-empty'}))
+
+test('cohort reconciles missing lines while prior pipeline metrics remain unchanged',()=>{
+ const prior=pipeline(cohortRows)
+ assert.equal(evaluateExternalPipeline(prior).strict.micro_cer,6/16)
+ assert.equal(evaluateExternalPipeline({...prior,rows:prior.rows.slice(0,2)}).strict.micro_cer,0)
+ const {text,manifest}=syntheticCohort(cohortRows)
+ const result=evaluateExternalCohort(manifest,text)
+ assert.equal(result.expected_lines,3);assert.equal(result.completed_lines,3)
+ assert.equal(result.nonempty_returned_lines,2);assert.equal(result.attempted_lines,3)
+ assert.equal(result.completed_only.strict.micro_cer,6/16)
+ assert.equal(result.end_to_end_missing_as_empty.strict.micro_cer,6/16)
+ for(const rows of [manifest.rows.slice(0,2),[...manifest.rows,manifest.rows[0]],
+  [manifest.rows[0],manifest.rows[1],{...manifest.rows[2],id:'foreign'}]])
+  assert.throws(()=>evaluateExternalCohort({...manifest,rows},text),/cohort outcome/)
+ for(const patch of [{writer_id:'other-writer'},{reference:'altered'},{script:'mixed'},{attempt_status:'unknown'},
+  {attempt_status:'timeout'},{attempt_status:'failed'},{attempt_status:'not-attempted'},
+  {attempt_status:'completed'},{prediction:'stale'},{cohort_receipt_sha256:'b'.repeat(64)},{pipeline_receipt_sha256:'b'.repeat(64)}])
+  assert.throws(()=>evaluateExternalCohort({...manifest,rows:[...manifest.rows.slice(0,2),{...manifest.rows[2],...patch}]},text))
+ assert.throws(()=>evaluateExternalCohort(manifest,text+' '),/matching receipt/)
+ assert.throws(()=>evaluateExternalPipeline({...manifest,mode:'external-pipeline-v1'}),/Cohort receipt/)
+})
+
+test('cohort distinguishes partial and missing outcomes and supports equal frozen cohorts',()=>{
+ const {text,manifest}=syntheticCohort(cohortRows)
+ const {prediction,prediction_unedited,...third}=manifest.rows[2]
+ for(const status of ['timeout','failed','not-attempted']){
+  const run={...manifest,rows:[...manifest.rows.slice(0,2),{...third,attempt_status:status}]}
+  const result=evaluateExternalCohort(run,text)
+  assert.equal(result.completed_coverage,2/3)
+  assert.equal(result.completed_only.strict.micro_cer,0)
+  assert.equal(result.end_to_end_missing_as_empty.strict.micro_cer,6/16)
+  assert.equal(result.outcomes[status],1)
+  assert.equal(result.attempted_lines,status==='not-attempted'?2:3)
+ }
+ const partial={...manifest,rows:[...manifest.rows.slice(0,2),{...manifest.rows[2],attempt_status:'partial-cap',prediction:'daf'}]}
+ const result=evaluateExternalCohort(partial,text)
+ assert.equal(result.completed_only.strict.reference_characters,10)
+ assert.equal(result.end_to_end_missing_as_empty.strict.edits,3)
+ assert.equal(result.outcomes['partial-cap'],1)
+ const allMissing={...manifest,rows:manifest.rows.map(({prediction,prediction_unedited,...r})=>({...r,attempt_status:'timeout'}))}
+ const failed=evaluateExternalCohort(allMissing,text)
+ assert.equal(failed.completed_only,null);assert.equal(failed.end_to_end_missing_as_empty.strict.micro_cer,1)
+ const another={...manifest,pipeline_receipt_sha256:'c'.repeat(64),rows:manifest.rows.map(r=>({...r,pipeline_receipt_sha256:'c'.repeat(64)}))}
+ assert.equal(evaluateExternalCohort(another,text).cohort_receipt_sha256,result.cohort_receipt_sha256)
+})
+
+test('actual cohort CLI verifies separate receipt and never prints private inputs',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'uzbek-cer-cohort-fixture-'))
+ try{
+  const path=join(dir,'manifest.json'),receiptPath=join(dir,'cohort.json')
+  const cli=fileURLToPath(new URL('./evaluate_handwriting.mjs',import.meta.url))
+  const {receipt,text,manifest}=syntheticCohort(cohortRows)
+  const run=()=>spawnSync(process.execPath,[cli,'--external-cohort',receiptPath,path],{encoding:'utf8'})
+  writeFileSync(receiptPath,text);writeFileSync(path,JSON.stringify(manifest))
+  const result=run();assert.equal(result.status,0,result.stderr)
+  assert.equal(result.stdout,JSON.stringify(evaluateExternalCohort(manifest,text),null,2)+'\n')
+  for(const secret of ['synthetic-line-','synthetic-writer-','daftar','kitob',receipt.private_nonce,path,receiptPath])
+   assert.equal((result.stdout+result.stderr).includes(secret),false)
+  writeFileSync(path,JSON.stringify({...manifest,rows:manifest.rows.slice(0,2)}))
+  const missing=run();assert.notEqual(missing.status,0);assert.equal(missing.stdout,'')
+  assert.match(missing.stderr,/Missing expected cohort outcome/)
+  writeFileSync(path,JSON.stringify(manifest))
+  writeFileSync(receiptPath,text+' ')
+  assert.notEqual(run().status,0)
+ }finally{rmSync(dir,{recursive:true,force:true})}
+})
+
+test('explicit cohort labels cannot be silently dropped in earlier external CLI',()=>{
+ const {manifest}=syntheticCohort(cohortRows)
+ const old=external(cohortRows)
+ const withManifestLabel={...old,cohort_receipt_sha256:manifest.cohort_receipt_sha256}
+ const withRowLabel=external([{...cohortRows[0],cohort_receipt_sha256:manifest.cohort_receipt_sha256}])
+ const dir=mkdtempSync(join(tmpdir(),'uzbek-cer-old-cohort-label-'))
+ try{
+  const path=join(dir,'manifest.json'),cli=fileURLToPath(new URL('./evaluate_handwriting.mjs',import.meta.url))
+  for(const variant of [withManifestLabel,withRowLabel]){
+   assert.throws(()=>evaluateExternal(variant),/Cohort receipt labels/)
+   writeFileSync(path,JSON.stringify(variant))
+   const actual=spawnSync(process.execPath,[cli,'--external',path],{encoding:'utf8'})
+   assert.notEqual(actual.status,0);assert.equal(actual.stdout,'')
+   assert.match(actual.stderr,/Cohort receipt labels/)
+  }
+  writeFileSync(path,JSON.stringify(old))
+  const ordinary=spawnSync(process.execPath,[cli,'--external',path],{encoding:'utf8'})
+  assert.equal(ordinary.status,0,ordinary.stderr)
+  assert.equal(JSON.parse(ordinary.stdout).strict.micro_cer,6/16)
+ }finally{rmSync(dir,{recursive:true,force:true})}
+})
