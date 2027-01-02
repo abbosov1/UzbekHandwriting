@@ -465,3 +465,25 @@ test('actual cohort CLI verifies separate receipt and never prints private input
   assert.notEqual(run().status,0)
  }finally{rmSync(dir,{recursive:true,force:true})}
 })
+
+test('explicit cohort labels cannot be silently dropped in earlier external CLI',()=>{
+ const {manifest}=syntheticCohort(cohortRows)
+ const old=external(cohortRows)
+ const withManifestLabel={...old,cohort_receipt_sha256:manifest.cohort_receipt_sha256}
+ const withRowLabel=external([{...cohortRows[0],cohort_receipt_sha256:manifest.cohort_receipt_sha256}])
+ const dir=mkdtempSync(join(tmpdir(),'uzbek-cer-old-cohort-label-'))
+ try{
+  const path=join(dir,'manifest.json'),cli=fileURLToPath(new URL('./evaluate_handwriting.mjs',import.meta.url))
+  for(const variant of [withManifestLabel,withRowLabel]){
+   assert.throws(()=>evaluateExternal(variant),/Cohort receipt labels/)
+   writeFileSync(path,JSON.stringify(variant))
+   const actual=spawnSync(process.execPath,[cli,'--external',path],{encoding:'utf8'})
+   assert.notEqual(actual.status,0);assert.equal(actual.stdout,'')
+   assert.match(actual.stderr,/Cohort receipt labels/)
+  }
+  writeFileSync(path,JSON.stringify(old))
+  const ordinary=spawnSync(process.execPath,[cli,'--external',path],{encoding:'utf8'})
+  assert.equal(ordinary.status,0,ordinary.stderr)
+  assert.equal(JSON.parse(ordinary.stdout).strict.micro_cer,6/16)
+ }finally{rmSync(dir,{recursive:true,force:true})}
+})
