@@ -100,6 +100,7 @@ function externalResult(manifest,rows){
 export function evaluateExternal(manifest){
   const rows=externalRows(manifest,'external')
   rejectLegacyPipelineLabels(manifest,rows)
+  rejectCohortLabels(manifest,rows)
   return externalResult(manifest,rows)
 }
 
